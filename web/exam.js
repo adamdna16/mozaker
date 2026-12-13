@@ -80,10 +80,32 @@ function render() {
     $("#keyList").textContent = key.join("   ·   ");
 }
 
-async function poll(id) {
-    for (; ;) {
-        const r = await fetch(API_URL + "/exam/" + id);
+/* رسالة الخطأ من السيرفر: FastAPI بيرجّع {detail: "نص"} أو {detail: [ ... ]} في أخطاء التحقق */
+async function apiError(r, fallback) {
+    try {
         const j = await r.json();
+        if (typeof j.detail === "string" && j.detail) return j.detail;
+        if (Array.isArray(j.detail)) return "البيانات المدخلة غير صحيحة. راجع الصف وعدد الأسئلة.";
+        if (typeof j.error === "string" && j.error) return j.error;
+    } catch (e) { /* الرد مش JSON */ }
+    return fallback;
+}
+
+async function poll(id) {
+    let netFails = 0;
+    for (; ;) {
+        let j;
+        try {
+            const r = await fetch(API_URL + "/exam/" + encodeURIComponent(id));
+            if (!r.ok) throw new Error(r.status);
+            j = await r.json();
+            netFails = 0;
+        } catch (e) {
+            // انقطاع مؤقت في الشبكة: نحاول كام مرة قبل ما نستسلم
+            if (++netFails >= 5) throw new Error("انقطع الاتصال بالسيرفر. حاول تاني.");
+            await new Promise(res => setTimeout(res, 3000));
+            continue;
+        }
         questions = j.questions || [];
         fill.style.width = (j.total ? Math.round(100 * j.done / j.total) : 0) + "%";
         render();
@@ -91,7 +113,12 @@ async function poll(id) {
             msg.textContent = questions.length ? "الامتحان جاهز." : "مقدرتش أعمل أسئلة. جرّب موضوع تاني أو صف تاني.";
             return;
         }
-        if (j.status === "error" || j.status === "missing") throw new Error("حصل خطأ في السيرفر.");
+        if (j.status === "partial") {
+            // السيرفر خلّص لكن مقدرش يكمّل العدد المطلوب: نعرض اللي اتعمل بدل ما نستنى للأبد
+            msg.textContent = "جهّزت " + questions.length + " من " + j.total + " سؤال بس. تقدر تستخدمهم أو تعيد المحاولة.";
+            return;
+        }
+        if (j.status === "error" || j.status === "missing") throw new Error("مقدرتش أجهّز الامتحان. جرّب تاني أو غيّر الموضوع.");
         msg.textContent = "خلّصت " + j.done + " من " + j.total + "...";
         await new Promise(res => setTimeout(res, 3000));
     }
@@ -117,8 +144,9 @@ $("#f").addEventListener("submit", async e => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ grade: picked.value, topic, count: Math.min(count, 20), kind })
         });
+        if (!r.ok) throw new Error(await apiError(r, "حصل خطأ في السيرفر. حاول تاني بعد شوية."));
         const d = await r.json();
-        if (d.error) throw new Error(d.error);
+        if (!d.id) throw new Error("رد السيرفر مش مفهوم. حاول تاني.");
         title = picked.value + (topic ? " - " + topic : "");
         await poll(d.id);
     } catch (err) {
