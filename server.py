@@ -362,7 +362,15 @@ def ocr(request: Request, file: UploadFile = File(...)):
             )
 
         try:
-            response = get_client().models.generate_content(
+            ocr_client = get_client()
+        except RuntimeError:
+            raise HTTPException(
+                status_code=503,
+                detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+            )
+
+        try:
+            response = ocr_client.models.generate_content(
                 model=MODEL,
                 contents=[
                     types.Part.from_bytes(data=data, mime_type=mime),
@@ -405,6 +413,8 @@ def find_text(name: str | None) -> str | None:
 def load_chunks(name: str | None) -> list[str]:
     full_path = find_text(name)
     if not full_path:
+        # Without this, exams silently fall back to ungrounded generation.
+        logger.warning("Curriculum file not found: %s (exam will not be grounded in the book)", name)
         return []
 
     try:
