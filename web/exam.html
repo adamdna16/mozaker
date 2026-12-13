@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>مُذاكِر | اعمل امتحان</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230b1330%27/%3E%3Ctext x=%2732%27 y=%2747%27 font-size=%2744%27 text-anchor=%27middle%27 fill=%27%23e0b95f%27 font-family=%27serif%27%3E%D9%85%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="exam.css">
+</head>
+
+<body>
+    <div class="wrap">
+        <header class="noprint">
+            <a class="logo" href="index.html">مُذاكِر</a>
+            <span class="themes" role="group" aria-label="اختار الألوان">
+                <button class="sw" type="button" data-t="gold" style="--c:#e0b95f" aria-label="ذهبي" aria-pressed="true"></button>
+                <button class="sw" type="button" data-t="violet" style="--c:#b97bff" aria-label="بنفسجي" aria-pressed="false"></button>
+                <button class="sw" type="button" data-t="red" style="--c:#ff5a5a" aria-label="أحمر" aria-pressed="false"></button>
+                <button class="sw" type="button" data-t="green" style="--c:#0b7a43" aria-label="أخضر فاتح" aria-pressed="false"></button>
+            </span>
+            <a class="btn small" href="chat.html">الشات</a>
+        </header>
+
+        <section class="noprint">
+            <h2>اعمل امتحان</h2>
+            <form class="fm" id="f">
+                <fieldset>
+                    <legend>الصف</legend>
+                    <div class="pills" id="grades"></div>
+                </fieldset>
+
+                <label class="one">الموضوع أو الدرس (اختياري)
+                    <input id="topic" type="text" placeholder="مثلًا: الاتجاهات. سيبه فاضي والامتحان يغطي الصف كله"
+                        autocomplete="off">
+                </label>
+
+                <label class="one">عدد الأسئلة (من 1 لـ 20)
+                    <input id="count" type="text" inputmode="numeric" maxlength="2" placeholder="اكتب رقم، مثلًا 10"
+                        autocomplete="off">
+                </label>
+
+                <fieldset>
+                    <legend>نوع الأسئلة</legend>
+                    <div class="pills">
+                        <label class="pill"><input type="radio" name="kind" value="mcq" checked><span>اختيار من متعدد</span></label>
+                        <label class="pill"><input type="radio" name="kind" value="tf"><span>صح وغلط</span></label>
+                        <label class="pill"><input type="radio" name="kind" value="mix"><span>مختلط</span></label>
+                    </div>
+                </fieldset>
+
+                <button class="btn" id="go" type="submit">اعمل الامتحان</button>
+            </form>
+            <p class="note" id="msg" aria-live="polite"></p>
+            <div class="bar"><i id="fill"></i></div>
+            <p class="note">الأسئلة بيعملها الذكاء الاصطناعي، فراجعها قبل ما تطبعها أو تدّيها للطلاب.</p>
+        </section>
+
+        <article class="paper" id="paper" hidden>
+            <h3 id="ttl"></h3>
+            <div class="meta"><span>الاسم: ....................</span><span>التاريخ: ............</span><span id="cnt"></span></div>
+            <ol id="qs"></ol>
+            <div class="key" id="key">
+                <h4>نموذج الإجابة</h4>
+                <p id="keyList"></p>
+            </div>
+        </article>
+
+        <div class="acts noprint" id="acts" hidden>
+            <button type="button" id="pdf">حفظ PDF</button>
+            <label><input type="checkbox" id="showKey" checked> اطبع نموذج الإجابة</label>
+            <button type="button" id="gf">كود Google Form</button>
+        </div>
+
+        <section class="noprint" id="gfbox" hidden>
+            <h2>Google Form</h2>
+            <ol class="steps">
+                <li>افتح <b>script.google.com</b> وادوس <b>New project</b>.</li>
+                <li>امسح الكود اللي فيه والصق الكود ده.</li>
+                <li>ادوس <b>Run</b> ووافق على الصلاحيات.</li>
+                <li>في الـ Execution log هتلاقي رابط الفورم (بيتعمل في حسابك على Drive).</li>
+            </ol>
+            <textarea id="code" readonly></textarea>
+            <p><button class="btn small" type="button" id="copy">انسخ الكود</button></p>
+        </section>
+    </div>
+    <script src="theme.js"></script>
+    <script src="exam.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,439 @@
+/* ===== مُذاكِر | الأنماط المشتركة ===== */
+:root {
+    --lapis: #0b1330;
+    --panel: #131d4a;
+    --gold: #e0b95f;
+    --faience: #2bc4b0;
+    --papyrus: #f4ecd6;
+    --mute: #aab2d4;
+    --on: #0b1330;
+    --line: color-mix(in srgb, var(--gold) 30%, transparent);
+    --card: color-mix(in srgb, var(--panel) 82%, transparent);
+    --shadow: 0 10px 34px rgba(0, 0, 0, .32);
+    --r: 16px
+}
+
+[data-theme="violet"] {
+    --lapis: #0e0822;
+    --panel: #1b1040;
+    --gold: #b97bff;
+    --faience: #ff5fae;
+    --papyrus: #f6f0ff;
+    --mute: #bcaedb;
+    --on: #0e0822
+}
+
+[data-theme="red"] {
+    --lapis: #130909;
+    --panel: #221111;
+    --gold: #ff5a5a;
+    --faience: #ffb703;
+    --papyrus: #fff2ec;
+    --mute: #cdaaa2;
+    --on: #130909
+}
+
+[data-theme="green"] {
+    --lapis: #f1f9f4;
+    --panel: #ffffff;
+    --gold: #0b7a43;
+    --faience: #0f8a8a;
+    --papyrus: #12261b;
+    --mute: #4a6757;
+    --on: #ffffff;
+    --shadow: 0 10px 30px rgba(11, 122, 67, .14)
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0
+}
+
+html {
+    scroll-behavior: smooth
+}
+
+body {
+    font: 400 18px/1.9 Tajawal, system-ui, sans-serif;
+    color: var(--papyrus);
+    background:
+        radial-gradient(1100px 560px at 88% -8%, color-mix(in srgb, var(--gold) 15%, transparent), transparent 62%),
+        radial-gradient(900px 520px at -8% 108%, color-mix(in srgb, var(--faience) 13%, transparent), transparent 60%),
+        var(--lapis);
+    background-attachment: fixed;
+    overflow-x: hidden
+}
+
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    opacity: .06;
+    background: var(--gold);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cg fill='none' stroke='%23000' stroke-width='1'%3E%3Crect x='24' y='24' width='48' height='48'/%3E%3Crect x='24' y='24' width='48' height='48' transform='rotate(45 48 48)'/%3E%3C/g%3E%3C/svg%3E") 0 0/96px 96px;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cg fill='none' stroke='%23000' stroke-width='1'%3E%3Crect x='24' y='24' width='48' height='48'/%3E%3Crect x='24' y='24' width='48' height='48' transform='rotate(45 48 48)'/%3E%3C/g%3E%3C/svg%3E") 0 0/96px 96px;
+    animation: drift 120s linear infinite
+}
+
+@keyframes drift {
+    to {
+        -webkit-mask-position: 192px 192px;
+        mask-position: 192px 192px
+    }
+}
+
+a {
+    color: inherit
+}
+
+.wrap {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 0 22px
+}
+
+/* ===== الهيدر ===== */
+header {
+    padding: 18px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--line)
+}
+
+.logo {
+    font: 700 28px 'Reem Kufi', serif;
+    color: var(--gold);
+    text-decoration: none;
+    letter-spacing: .5px
+}
+
+.beta {
+    font-size: 14px;
+    border: 1px solid var(--faience);
+    color: var(--faience);
+    padding: 2px 14px;
+    border-radius: 99px
+}
+
+.themes {
+    display: flex;
+    gap: 12px
+}
+
+.sw {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--c);
+    border: 2px solid var(--papyrus);
+    cursor: pointer;
+    opacity: .65;
+    transition: transform .15s, opacity .15s
+}
+
+.sw:hover {
+    opacity: 1;
+    transform: scale(1.12)
+}
+
+.sw[aria-pressed="true"] {
+    opacity: 1;
+    box-shadow: 0 0 0 3px var(--lapis), 0 0 0 5px var(--papyrus)
+}
+
+/* ===== الأزرار ===== */
+.btn {
+    display: inline-block;
+    background: linear-gradient(135deg, var(--gold), color-mix(in srgb, var(--gold) 62%, var(--faience)));
+    color: var(--on);
+    font: 700 18px Tajawal, sans-serif;
+    padding: 12px 30px;
+    border-radius: 14px;
+    text-decoration: none;
+    border: 0;
+    cursor: pointer;
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--gold) 28%, transparent);
+    transition: transform .15s, box-shadow .15s, filter .15s
+}
+
+.btn:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.06);
+    box-shadow: 0 10px 26px color-mix(in srgb, var(--gold) 36%, transparent)
+}
+
+.btn.alt {
+    background: none;
+    color: var(--gold);
+    border: 1.5px solid var(--gold);
+    box-shadow: none;
+    margin-inline-start: 10px
+}
+
+.btn.alt:hover {
+    background: color-mix(in srgb, var(--gold) 14%, transparent)
+}
+
+.btn.small {
+    padding: 6px 20px;
+    font-size: 16px;
+    border-radius: 10px
+}
+
+.btn:disabled {
+    opacity: .55;
+    cursor: wait;
+    transform: none
+}
+
+.btn:focus-visible,
+.sw:focus-visible,
+a:focus-visible {
+    outline: 3px solid var(--faience);
+    outline-offset: 3px
+}
+
+/* ===== الصفحة الرئيسية ===== */
+.hero {
+    display: grid;
+    grid-template-columns: 1.1fr .9fr;
+    gap: 30px;
+    align-items: center;
+    padding: 56px 0 46px
+}
+
+h1 {
+    font: 700 clamp(72px, 13vw, 140px)/1.1 'Reem Kufi', serif;
+    background: linear-gradient(135deg, var(--gold), var(--faience));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 34px color-mix(in srgb, var(--gold) 28%, transparent))
+}
+
+.lead {
+    font-size: 22px;
+    max-width: 30ch;
+    margin: 14px 0 30px;
+    color: var(--papyrus)
+}
+
+.star {
+    width: 100%;
+    max-width: 380px;
+    margin: auto;
+    display: block
+}
+
+.star .g1 {
+    stroke: var(--gold)
+}
+
+.star .g2 {
+    stroke: var(--faience)
+}
+
+.star .d {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: draw 3.2s ease forwards
+}
+
+.star .d:nth-child(2) {
+    animation-delay: .5s
+}
+
+.star .d:nth-child(3) {
+    animation-delay: 1s
+}
+
+.star .d:nth-child(4) {
+    animation-delay: 1.5s
+}
+
+.star .spin {
+    transform-origin: 100px 100px;
+    animation: turn 120s linear infinite
+}
+
+@keyframes draw {
+    to {
+        stroke-dashoffset: 0
+    }
+}
+
+@keyframes turn {
+    to {
+        transform: rotate(360deg)
+    }
+}
+
+section {
+    padding: 44px 0;
+    border-top: 1px solid var(--line)
+}
+
+h2 {
+    font: 700 34px 'Reem Kufi', serif;
+    color: var(--gold);
+    margin-bottom: 18px
+}
+
+.feat {
+    list-style: none;
+    display: grid;
+    gap: 12px
+}
+
+.feat li {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+    padding: 14px 18px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    transition: transform .15s, border-color .15s
+}
+
+.feat li:hover {
+    transform: translateY(-2px);
+    border-color: var(--gold)
+}
+
+.feat b {
+    font-weight: 700
+}
+
+.feat small {
+    display: block;
+    color: var(--mute);
+    font-size: 16px;
+    line-height: 1.7
+}
+
+.tag {
+    flex: none;
+    font-size: 14px;
+    padding: 1px 14px;
+    border-radius: 99px;
+    border: 1px solid currentColor
+}
+
+.t-on {
+    color: var(--faience)
+}
+
+.t-wip {
+    color: var(--gold)
+}
+
+.t-soon {
+    color: var(--mute)
+}
+
+.how {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    counter-reset: n
+}
+
+.how li {
+    counter-increment: n;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    padding: 18px;
+    position: relative
+}
+
+.how li::before {
+    content: counter(n);
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--gold);
+    color: var(--on);
+    font: 700 18px 'Reem Kufi', serif;
+    margin-bottom: 8px
+}
+
+.how b {
+    display: block
+}
+
+.how small {
+    color: var(--mute);
+    font-size: 16px;
+    line-height: 1.7;
+    display: block
+}
+
+.cta {
+    text-align: center
+}
+
+.note {
+    color: var(--mute);
+    font-size: 15px;
+    margin-top: 16px
+}
+
+footer {
+    padding: 28px 0 48px;
+    color: var(--mute);
+    font-size: 15px;
+    border-top: 1px solid var(--line)
+}
+
+@media(max-width:760px) {
+    .hero {
+        grid-template-columns: 1fr;
+        padding-top: 30px
+    }
+
+    .star {
+        max-width: 220px;
+        order: -1
+    }
+
+    h2 {
+        font-size: 28px
+    }
+
+    .beta {
+        display: none
+    }
+
+    .how {
+        grid-template-columns: 1fr
+    }
+
+    .btn.alt {
+        margin-inline-start: 0;
+        margin-top: 10px
+    }
+}
+
+@media(prefers-reduced-motion:reduce) {
+
+    *,
+    body::before {
+        animation: none !important;
+        transition: none !important
+    }
+
+    .star .d {
+        stroke-dashoffset: 0
+    }
+}

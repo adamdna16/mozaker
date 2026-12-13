@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>مُذاكِر | الشات</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230b1330%27/%3E%3Ctext x=%2732%27 y=%2747%27 font-size=%2744%27 text-anchor=%27middle%27 fill=%27%23e0b95f%27 font-family=%27serif%27%3E%D9%85%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="chat.css">
+</head>
+
+<body class="app">
+    <aside class="side" id="side">
+        <a class="logo" href="index.html">مُذاكِر</a>
+        <button class="newbtn" id="newBtn" type="button">+ محادثة جديدة</button>
+        <a class="examlink" href="exam.html">📝 اعمل امتحان</a>
+        <nav class="list" id="list" aria-label="سجل المحادثات"></nav>
+        <p class="hint">اضغط مطوّلًا على أي محادثة للتثبيت أو تغيير الاسم أو المسح.</p>
+        <div class="sfoot">
+            <span class="themes" role="group" aria-label="اختار الألوان">
+                <button class="sw" type="button" data-t="gold" style="--c:#e0b95f" aria-label="ذهبي" aria-pressed="true"></button>
+                <button class="sw" type="button" data-t="violet" style="--c:#b97bff" aria-label="بنفسجي" aria-pressed="false"></button>
+                <button class="sw" type="button" data-t="red" style="--c:#ff5a5a" aria-label="أحمر" aria-pressed="false"></button>
+                <button class="sw" type="button" data-t="green" style="--c:#0b7a43" aria-label="أخضر فاتح" aria-pressed="false"></button>
+            </span>
+            <a href="index.html">الرئيسية</a>
+        </div>
+    </aside>
+
+    <main class="main">
+        <header class="top">
+            <button class="menu" id="menuBtn" type="button" aria-label="السجل">☰</button>
+            <span class="dot" id="dot"></span><span id="st">بيتأكد من السيرفر...</span>
+            <a class="examtop" href="exam.html">📝 اعمل امتحان</a>
+        </header>
+        <div class="msgs" id="msgs" aria-live="polite"></div>
+
+        <form class="composer" id="form">
+            <div class="att" id="att" hidden>
+                <img id="attImg" alt="">
+                <span id="attName"></span>
+                <span id="attSt"></span>
+                <button type="button" id="attX" aria-label="شيل المرفق">×</button>
+            </div>
+            <div class="row2">
+                <button class="attach" id="attachBtn" type="button" aria-label="إرفاق صورة" title="إرفاق صورة">📎</button>
+                <input type="file" id="file" accept="image/*" hidden>
+                <textarea id="inp" rows="1" aria-label="اكتب رسالتك" placeholder="اكتب سؤالك هنا"></textarea>
+                <button class="btn" id="send" type="submit">ابعت</button>
+            </div>
+        </form>
+        <p class="foot">Enter للإرسال، وShift + Enter لسطر جديد. نسخة تجريبية وممكن تغلط، فراجع المعلومات من كتابك.</p>
+    </main>
+    <div class="scrim" id="scrim"></div>
+    <div class="pop" id="pop" hidden></div>
+
+    <script src="theme.js"></script>
+    <script src="chat.js"></script>
+</body>
+
+</html>

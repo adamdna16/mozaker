@@ -1,0 +1,245 @@
+/* ===== مُذاكِر | صفحة الامتحان ===== */
+[hidden] {
+    display: none !important
+}
+
+.fm {
+    display: grid;
+    gap: 22px;
+    max-width: 640px
+}
+
+fieldset {
+    border: 0;
+    min-width: 0
+}
+
+legend {
+    font-size: 17px;
+    color: var(--gold);
+    font-weight: 700;
+    margin-bottom: 8px;
+    padding: 0
+}
+
+.pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px
+}
+
+.pill {
+    position: relative;
+    cursor: pointer
+}
+
+.pill input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer
+}
+
+.pill span {
+    display: block;
+    padding: 8px 20px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--card);
+    color: var(--papyrus);
+    font-size: 17px;
+    transition: border-color .15s
+}
+
+.pill:hover span {
+    border-color: var(--gold)
+}
+
+.pill input:checked+span {
+    background: var(--gold);
+    color: var(--on);
+    border-color: var(--gold);
+    font-weight: 700
+}
+
+.pill input:focus-visible+span {
+    outline: 3px solid var(--faience);
+    outline-offset: 3px
+}
+
+.retry {
+    background: none;
+    color: var(--gold);
+    border: 1px solid var(--gold);
+    border-radius: 99px;
+    padding: 8px 20px;
+    font: inherit;
+    font-size: 16px;
+    cursor: pointer
+}
+
+.one {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 17px;
+    color: var(--gold);
+    font-weight: 700
+}
+
+.one input {
+    background: var(--card);
+    color: var(--papyrus);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 14px;
+    font: 400 17px Tajawal, sans-serif
+}
+
+.one input:focus-visible,
+.acts button:focus-visible,
+#gfbox textarea:focus-visible,
+.retry:focus-visible {
+    outline: 3px solid var(--faience);
+    outline-offset: 3px
+}
+
+.bar {
+    height: 6px;
+    background: color-mix(in srgb, var(--papyrus) 12%, transparent);
+    border-radius: 99px;
+    margin-top: 14px;
+    overflow: hidden
+}
+
+.bar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: linear-gradient(90deg, var(--faience), var(--gold));
+    transition: width .4s
+}
+
+.paper {
+    background: #fff;
+    color: #111;
+    border-radius: 10px;
+    padding: 32px 36px;
+    margin: 26px 0;
+    line-height: 2;
+    box-shadow: var(--shadow)
+}
+
+.paper h3 {
+    font: 700 26px 'Reem Kufi', serif;
+    text-align: center;
+    margin-bottom: 6px
+}
+
+.paper .meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    border-bottom: 2px solid #111;
+    padding-bottom: 10px;
+    margin-bottom: 18px;
+    font-size: 16px
+}
+
+.paper ol {
+    padding-inline-start: 26px
+}
+
+.paper li {
+    margin-bottom: 16px;
+    break-inside: avoid
+}
+
+.ch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 28px;
+    margin-top: 4px;
+    font-size: 17px
+}
+
+.key {
+    border-top: 2px dashed #111;
+    margin-top: 28px;
+    padding-top: 14px
+}
+
+.key h4 {
+    margin-bottom: 6px
+}
+
+.acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 20px
+}
+
+.acts button {
+    background: none;
+    color: var(--papyrus);
+    border: 1px solid var(--gold);
+    border-radius: 10px;
+    padding: 8px 18px;
+    font: inherit;
+    cursor: pointer;
+    transition: background .15s
+}
+
+.acts button:hover {
+    background: color-mix(in srgb, var(--gold) 14%, transparent)
+}
+
+.steps {
+    padding-inline-start: 22px;
+    margin-bottom: 14px
+}
+
+#gfbox textarea {
+    width: 100%;
+    height: 220px;
+    direction: ltr;
+    background: var(--card);
+    color: var(--papyrus);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    font: 14px/1.5 monospace
+}
+
+@media print {
+    body {
+        background: #fff
+    }
+
+    body::before {
+        display: none
+    }
+
+    .noprint {
+        display: none !important
+    }
+
+    .paper {
+        margin: 0;
+        padding: 0;
+        box-shadow: none
+    }
+
+    .key.hide {
+        display: none
+    }
+
+    .key {
+        break-before: page
+    }
+}
