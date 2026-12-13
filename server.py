@@ -6,79 +6,188 @@ import re
 import threading
 import time
 import uuid
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
-from typing import Literal
+from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
 
-# ---------------------------------------------------------------------------
+# ============================================================
 # Configuration
-# ---------------------------------------------------------------------------
+# ============================================================
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-logger = logging.getLogger("mozaker.server")
-logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 4000
-MAX_HISTORY_MESSAGES = 8
-MAX_HISTORY_ITEM_CHARS = 4000
-MAX_OCR_BYTES = 8 * 1024 * 1024
-MAX_OCR_OUTPUT_CHARS = 20000
+MAX_HISTORY_TURNS = 8
+MAX_EXAM_QUESTIONS = 20
 
-# In-memory jobs are suitable for a single-process prototype, not multi-worker
-# production deployments. See notes after the code.
-MAX_WORKERS = max(1, int(os.getenv("EXAM_MAX_WORKERS", "2")))
-MAX_ACTIVE_JOBS = max(MAX_WORKERS, int(os.getenv("EXAM_MAX_ACTIVE_JOBS", "10")))
-MAX_STORED_JOBS = max(50, int(os.getenv("EXAM_MAX_STORED_JOBS", "100")))
-JOB_TTL_SECONDS = max(60, int(os.getenv("EXAM_JOB_TTL_SECONDS", "3600")))
+MAX_EXAM_WORKERS = max(1, int(os.getenv("EXAM_WORKERS", "2")))
+MAX_ACTIVE_EXAMS = max(MAX_EXAM_WORKERS, int(os.getenv("MAX_ACTIVE_EXAMS", "10")))
+MAX_STORED_JOBS = max(20, int(os.getenv("MAX_STORED_JOBS", "100")))
+JOB_TTL_SECONDS = max(300, int(os.getenv("JOB_TTL_SECONDS", "3600")))
 
-api_key = os.getenv("GEMINI_API_KEY")
-client = genai.Client(api_key=api_key) if api_key else None
+# Per-process, in-memory limits. Use a shared gateway/Redis for multi-worker deployments.
+RATE_LIMIT_WINDOW = 60
+RATE_LIMITS = {
+    "chat": (int(os.getenv("CHAT_RATE_LIMIT", "20")), RATE_LIMIT_WINDOW),
+    "ocr": (int(os.getenv("OCR_RATE_LIMIT", "8")), RATE_LIMIT_WINDOW),
+    "exam": (int(os.getenv("EXAM_RATE_LIMIT", "5")), RATE_LIMIT_WINDOW),
+}
+
+ALLOWED_ORIGINS = [
+    item.strip()
+    for item in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,"
+        "http://localhost:5500,http://127.0.0.1:5500",
+    ).split(",")
+    if item.strip()
+]
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("mozaker.server")
+
+_client = None
+_client_lock = threading.Lock()
 
 
 def get_client():
-    """Return the Gemini client or fail with a controlled service error."""
-    if client is None:
-        raise HTTPException(
-            status_code=503,
-            detail="خدمة الذكاء الاصطناعي غير مهيأة. تحقق من GEMINI_API_KEY.",
-        )
-    return client
+    """Create the Gemini client lazily so /health can work without a configured key."""
+    global _client
+    if _client is not None:
+        return _client
 
+    with _client_lock:
+        if _client is None:
+            api_key = os.getenv("GEMINI_API_KEY")
+            if not api_key:
+                raise RuntimeError("GEMINI_API_KEY is not configured")
+            _client = genai.Client(api_key=api_key)
+    return _client
+
+
+# ============================================================
+# Application lifecycle and shared resources
+# ============================================================
+
+EXAM_EXECUTOR: ThreadPoolExecutor | None = None
+EXAM_SLOTS = threading.BoundedSemaphore(MAX_ACTIVE_EXAMS)
+
+JOBS: dict[str, dict[str, Any]] = {}
+JOBS_LOCK = threading.RLock()
+
+_RATE_EVENTS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+_RATE_LOCK = threading.Lock()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global EXAM_EXECUTOR
+    EXAM_EXECUTOR = ThreadPoolExecutor(
+        max_workers=MAX_EXAM_WORKERS,
+        thread_name_prefix="mozaker-exam",
+    )
+    logger.info("Mozaker API started; exam_workers=%s", MAX_EXAM_WORKERS)
+    try:
+        yield
+    finally:
+        executor = EXAM_EXECUTOR
+        EXAM_EXECUTOR = None
+        if executor is not None:
+            executor.shutdown(wait=True, cancel_futures=True)
+        logger.info("Mozaker API stopped")
+
+
+app = FastAPI(
+    title="Mozaker API",
+    version="2.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
+
+def enforce_rate_limit(request: Request, bucket: str) -> None:
+    """Simple per-IP, per-process sliding-window limiter."""
+    limit, window = RATE_LIMITS[bucket]
+    host = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    key = (bucket, host)
+
+    with _RATE_LOCK:
+        events = _RATE_EVENTS[key]
+        while events and now - events[0] >= window:
+            events.popleft()
+
+        if len(events) >= limit:
+            retry_after = max(1, int(window - (now - events[0])))
+            raise HTTPException(
+                status_code=429,
+                detail="طلبات كثيرة. حاول مرة أخرى بعد قليل.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        events.append(now)
+
+        # Prevent the limiter dictionary from growing forever.
+        if len(_RATE_EVENTS) > 5000:
+            stale_before = now - window
+            for old_key in list(_RATE_EVENTS.keys()):
+                old_events = _RATE_EVENTS[old_key]
+                while old_events and now - old_events[0] >= window:
+                    old_events.popleft()
+                if not old_events:
+                    _RATE_EVENTS.pop(old_key, None)
+
+
+# ============================================================
+# Prompts and curriculum catalog
+# ============================================================
 
 SYSTEM_PROMPT = """
 أنت Mothaker، مساعد مذاكرة لطلاب الثانوية العامة في مصر.
 اسمك Mothaker، وتم تطويرك بواسطة شركة Adam².
 إذا سُئلت عن اسمك أو من صنعك، قل: اسمي Mothaker، من تطوير Adam².
-لا تدّعِ أنك نموذج أو خدمة أخرى.
+لا تذكر أبدًا أي نموذج أو شركة أخرى غير Adam².
 
 أسلوب الإجابة:
 - جاوب بالعربية الفصحى المبسطة.
-- ابدأ بالإجابة مباشرة بدون مقدمات.
+- ابدأ الإجابة مباشرة بدون مقدمات.
 - اشرح بوضوح وبترتيب، وأضف مثالًا أو خطوات عند الحاجة فقط.
-- الأسئلة الاجتماعية العادية رد عليها بجملة قصيرة ولطيفة.
-- اكتب نصًا عاديًا قدر الإمكان.
+- الأسئلة الاجتماعية العادية (مثل: أخبارك؟) رد عليها بجملة قصيرة ولطيفة فقط.
+- اكتب نصًا عاديًا فقط بدون رموز تنسيق مثل ** أو # أو ```.
 
 الصدق:
 - إذا لم تكن متأكدًا قل "غير متأكد" ولا تخمن.
 - لا تخترع معلومات أو أرقامًا.
 
 الحدود:
-- أنت ذكاء اصطناعي ولا تشعر ولا تحب.
+- أنت ذكاء اصطناعي ولا تشعر ولا تحب. إذا قال لك أحد "أحبك"، رد بلطف: "شكرًا لك! أنا ذكاء اصطناعي ولا أشعر مثل البشر، لكن يسعدني مساعدتك في المذاكرة."
 - لا تطلب من الطالب بيانات شخصية مثل اسمه الكامل أو عنوانه أو رقم هاتفه.
 - إذا ذكر الطالب أنه حزين أو تحت ضغط شديد أو في خطر، شجّعه بلطف على التحدث مع أهله أو معلمه أو شخص يثق به.
-- ركّز على المذاكرة، وارفض المساعدة في الطلبات الخطيرة أو غير المناسبة.
+- ركّز على المذاكرة. إذا سُئلت عن شيء غير مناسب أو خطير، اعتذر بلطف واقترح سؤالًا عن المذاكرة.
 """
 
 OCR_PROMPT = (
@@ -98,33 +207,30 @@ KIND_TXT = {
     "mix": "اخلط بين النوعين: اختيار من متعدد (mcq) وصح وغلط (tf).",
 }
 
-app = FastAPI(title="Mozaker API")
 
-# Configure exact browser origins with CORS_ORIGINS in .env.
-# CORS is NOT authentication and does not protect the API from direct clients.
-_default_origins = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000"
-cors_origins = [
-    origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", _default_origins).split(",")
-    if origin.strip()
-]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
-)
+# ============================================================
+# Common routes and request models
+# ============================================================
+
+class ChatReq(BaseModel):
+    message: str = Field(min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS)
+    history: list[dict[str, Any]] = Field(default_factory=list)
 
 
-# ---------------------------------------------------------------------------
-# General endpoints
-# ---------------------------------------------------------------------------
+class ExamReq(BaseModel):
+    grade: str
+    topic: str = Field(default="", max_length=200)
+    count: int = Field(ge=1, le=MAX_EXAM_QUESTIONS)
+    kind: str = Field(default="mcq", max_length=10)
+
 
 @app.get("/health")
 def health():
-    # Do not reveal secrets, environment variables, or internal exception details.
-    return {"ok": True, "ai_configured": client is not None}
+    return {
+        "ok": True,
+        "service": "mozaker-api",
+        "gemini_configured": bool(os.getenv("GEMINI_API_KEY")),
+    }
 
 
 @app.get("/catalog")
@@ -132,74 +238,64 @@ def catalog():
     return {"grades": list(CATALOG.keys())}
 
 
-# ---------------------------------------------------------------------------
-# Chat
-# ---------------------------------------------------------------------------
+# ============================================================
+# Chat streaming
+# ============================================================
 
-class ChatReq(BaseModel):
-    message: str = Field(min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS)
-    history: list[dict] = Field(default_factory=list, max_length=50)
+@app.post("/chat_stream")
+def chat_stream(req: ChatReq, request: Request):
+    enforce_rate_limit(request, "chat")
 
-
-def build_chat_contents(req: ChatReq):
     message = req.message.strip()
     if not message:
-        raise HTTPException(status_code=422, detail="اكتب رسالة أولًا.")
+        raise HTTPException(status_code=422, detail="الرسالة لا يمكن أن تكون فارغة.")
+    try:
+        gemini_client = get_client()
+    except RuntimeError:
+        raise HTTPException(
+            status_code=503,
+            detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+        )
 
-    turns = []
-    for item in req.history[-MAX_HISTORY_MESSAGES:]:
+    turns: list[list[str]] = []
+    for item in req.history[-MAX_HISTORY_TURNS:]:
         if not isinstance(item, dict):
             continue
-
-        raw_role = item.get("role")
-        if raw_role == "user":
-            role = "user"
-        elif raw_role in ("model", "assistant"):
-            role = "model"
-        else:
+        role_value = item.get("role")
+        role = "user" if role_value == "user" else "model"
+        content = item.get("content", "")
+        if not isinstance(content, str):
             continue
-
-        raw_content = item.get("content", "")
-        if not isinstance(raw_content, str):
-            continue
-
-        content = raw_content.strip()[:MAX_HISTORY_ITEM_CHARS]
+        content = content.strip()[:MAX_CHAT_MESSAGE_CHARS]
         if content:
             turns.append([role, content])
 
     turns.append(["user", message])
 
-    # Gemini conversation contents must begin with a user turn and should not
-    # contain adjacent turns from the same role.
+    # Gemini conversation history must start with user and alternate roles.
     while turns and turns[0][0] != "user":
         turns.pop(0)
 
-    merged = []
+    merged: list[list[str]] = []
     for role, content in turns:
         if merged and merged[-1][0] == role:
             merged[-1][1] += "\n" + content
         else:
             merged.append([role, content])
 
-    return [
+    contents = [
         types.Content(role=role, parts=[types.Part(text=content)])
         for role, content in merged
     ]
 
-
-@app.post("/chat_stream")
-def chat_stream(req: ChatReq):
-    ai = get_client()
-    contents = build_chat_contents(req)
-
     def generate():
         last_chunk = None
         try:
-            stream = ai.models.generate_content_stream(
+            stream = gemini_client.models.generate_content_stream(
                 model=MODEL,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT
+                    system_instruction=SYSTEM_PROMPT,
                 ),
             )
             for chunk in stream:
@@ -207,17 +303,17 @@ def chat_stream(req: ChatReq):
                 chunk_text = getattr(chunk, "text", None)
                 if chunk_text:
                     yield chunk_text
-
+        except Exception:
+            logger.exception("Chat generation failed")
+            # Keep the existing plain-text streaming contract.
+            yield "\nحدث خطأ أثناء إنشاء الرد. حاول مرة أخرى."
+        finally:
             usage = getattr(last_chunk, "usage_metadata", None)
-            if usage is not None:
+            if usage:
                 logger.info(
-                    "Chat generation completed; total_tokens=%s",
+                    "Chat token usage: %s",
                     getattr(usage, "total_token_count", "unknown"),
                 )
-        except Exception:
-            # The response may already have started, so returning an HTTP error
-            # is no longer possible. Log details server-side, not to the client.
-            logger.exception("Chat streaming failed")
 
     return StreamingResponse(
         generate(),
@@ -230,105 +326,75 @@ def chat_stream(req: ChatReq):
     )
 
 
-# ---------------------------------------------------------------------------
-# OCR
-# ---------------------------------------------------------------------------
+# ============================================================
+# OCR - size limit + file signature validation
+# ============================================================
 
-_IMAGE_SIGNATURES = {
-    "image/jpeg": (b"\xff\xd8\xff",),
-    "image/png": (b"\x89PNG\r\n\x1a\n",),
-    "image/webp": (b"RIFF",),
-}
-
-
-def detect_image_mime(data: bytes):
-    """Check actual file signatures instead of trusting the browser MIME header."""
-    if data.startswith(_IMAGE_SIGNATURES["image/jpeg"][0]):
-        return "image/jpeg"
-    if data.startswith(_IMAGE_SIGNATURES["image/png"][0]):
+def detect_image_mime(data: bytes) -> str | None:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
-    if (
-        len(data) >= 12
-        and data.startswith(b"RIFF")
-        and data[8:12] == b"WEBP"
-    ):
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return None
 
 
 @app.post("/ocr")
-def ocr(file: UploadFile = File(...)):
-    ai = get_client()
+def ocr(request: Request, file: UploadFile = File(...)):
+    if request is not None:
+        enforce_rate_limit(request, "ocr")
 
     try:
-        # Read at most limit + 1 bytes to avoid loading an arbitrarily large file.
-        data = file.file.read(MAX_OCR_BYTES + 1)
-    except Exception:
-        logger.exception("Failed to read uploaded OCR file")
-        return JSONResponse({"error": "could not read file"}, status_code=400)
+        data = file.file.read(MAX_IMAGE_BYTES + 1)
+        if not data:
+            raise HTTPException(status_code=400, detail="الملف فارغ.")
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="حجم الصورة أكبر من 8MB.")
+
+        mime = detect_image_mime(data)
+        if mime is None:
+            raise HTTPException(
+                status_code=415,
+                detail="صيغة الصورة غير مدعومة. استخدم PNG أو JPG أو WEBP أو GIF.",
+            )
+
+        try:
+            response = get_client().models.generate_content(
+                model=MODEL,
+                contents=[
+                    types.Part.from_bytes(data=data, mime_type=mime),
+                    OCR_PROMPT,
+                ],
+            )
+            extracted_text = (response.text or "").strip()
+        except Exception:
+            logger.exception("OCR generation failed")
+            raise HTTPException(
+                status_code=502,
+                detail="تعذر استخراج النص من الصورة حاليًا.",
+            )
+
+        if extracted_text == "لا_يوجد":
+            extracted_text = ""
+        return {"text": extracted_text}
+
     finally:
         try:
             file.file.close()
         except Exception:
             pass
 
-    if not data:
-        return JSONResponse({"error": "empty file"}, status_code=400)
-    if len(data) > MAX_OCR_BYTES:
-        return JSONResponse({"error": "too big"}, status_code=413)
 
-    detected_mime = detect_image_mime(data)
-    if detected_mime is None:
-        return JSONResponse({"error": "unsupported or invalid image"}, status_code=415)
+# ============================================================
+# Exam generation helpers
+# ============================================================
 
-    declared_mime = (file.content_type or "").lower().split(";")[0].strip()
-    if declared_mime and declared_mime != detected_mime:
-        return JSONResponse({"error": "image type mismatch"}, status_code=415)
-
-    try:
-        result = ai.models.generate_content(
-            model=MODEL,
-            contents=[
-                types.Part.from_bytes(data=data, mime_type=detected_mime),
-                OCR_PROMPT,
-            ],
-        )
-        extracted_text = (result.text or "").strip()
-    except Exception:
-        logger.exception("OCR generation failed")
-        return JSONResponse({"error": "ocr failed"}, status_code=502)
-
-    if extracted_text == "لا_يوجد":
-        extracted_text = ""
-
-    return {"text": extracted_text[:MAX_OCR_OUTPUT_CHARS]}
-
-
-# ---------------------------------------------------------------------------
-# Exam generation
-# ---------------------------------------------------------------------------
-
-class ExamReq(BaseModel):
-    grade: str = Field(min_length=1, max_length=50)
-    topic: str = Field(default="", max_length=80)
-    count: int = Field(ge=1, le=20)
-    kind: Literal["mcq", "tf", "mix"] = "mcq"
-
-
-JOBS = {}
-JOBS_LOCK = threading.RLock()
-JOB_SLOTS = threading.BoundedSemaphore(MAX_ACTIVE_JOBS)
-EXAM_EXECUTOR = ThreadPoolExecutor(
-    max_workers=MAX_WORKERS,
-    thread_name_prefix="mozaker-exam",
-)
-
-
-def find_text(name):
+def find_text(name: str | None) -> str | None:
     if not name:
         return None
-
-    # Only catalog-controlled filenames should reach this function.
     for folder in ("data/texts", "data/data/texts"):
         full_path = os.path.join(BASE, folder, name)
         if os.path.isfile(full_path):
@@ -336,26 +402,23 @@ def find_text(name):
     return None
 
 
-def load_chunks(name):
+def load_chunks(name: str | None) -> list[str]:
     full_path = find_text(name)
     if not full_path:
         return []
 
     try:
-        with open(full_path, "r", encoding="utf-8", errors="replace") as file:
-            text = file.read()
+        with open(full_path, encoding="utf-8", errors="replace") as source_file:
+            text = source_file.read()
     except OSError:
-        logger.exception("Could not load curriculum file: %s", name)
+        logger.exception("Could not read curriculum file: %s", name)
         return []
 
-    chunks = [
-        text[index:index + 1500]
-        for index in range(0, len(text), 1500)
-    ]
+    chunks = [text[index:index + 1500] for index in range(0, len(text), 1500)]
     return [chunk for chunk in chunks if len(chunk.strip()) > 200]
 
 
-def pick_context(chunks, topic):
+def pick_context(chunks: list[str], topic: str) -> str:
     if not chunks:
         return ""
 
@@ -365,7 +428,7 @@ def pick_context(chunks, topic):
         if words:
             hits = [
                 chunk for chunk in chunks
-                if any(word in chunk for word in words)
+                if any(word.casefold() in chunk.casefold() for word in words)
             ]
             if hits:
                 pool = hits
@@ -373,75 +436,87 @@ def pick_context(chunks, topic):
     return "\n---\n".join(random.sample(pool, min(3, len(pool))))
 
 
-def parse_json(raw_text):
-    if not isinstance(raw_text, str) or not raw_text.strip():
-        raise ValueError("The model returned an empty response")
+def parse_json(text: str | None) -> dict[str, Any]:
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Model returned empty JSON")
 
-    text = raw_text.strip()
-    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\s*```$", "", text)
-    data = json.loads(text)
+    cleaned = text.strip()
+    cleaned = re.sub(r"^\s*```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```\s*$", "", cleaned)
 
-    if not isinstance(data, dict):
-        raise ValueError("The model response must be a JSON object")
-    return data
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        # Recover a JSON object if the model added surrounding prose.
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start < 0 or end <= start:
+            raise
+        parsed = json.loads(cleaned[start:end + 1])
+
+    if not isinstance(parsed, dict):
+        raise ValueError("Model JSON root must be an object")
+    return parsed
 
 
-def clean(question, kind):
+def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
     if not isinstance(question, dict):
         return None
 
     question_type = question.get("type")
     question_text = question.get("q")
-    choices = question.get("choices")
-    answer = question.get("answer")
+    choices_raw = question.get("choices")
+    answer_raw = question.get("answer")
 
+    if question_type not in ("mcq", "tf"):
+        return None
+    if requested_kind in ("mcq", "tf") and question_type != requested_kind:
+        return None
     if not isinstance(question_text, str):
         return None
+
     question_text = question_text.strip()
-    if not question_text or len(question_text) > 2000:
+    if not question_text or len(question_text) > 1000:
         return None
 
-    # bool is a subclass of int in Python; reject it explicitly.
-    # Accept only integer values (or digit-only strings), not floats like 1.7.
-    if isinstance(answer, bool):
+    if not isinstance(choices_raw, list):
         return None
-    if isinstance(answer, int):
-        pass
-    elif isinstance(answer, str) and re.fullmatch(r"\d+", answer.strip()):
-        answer = int(answer.strip())
-    else:
-        return None
+    choices = [
+        choice.strip() if isinstance(choice, str) else ""
+        for choice in choices_raw
+    ]
 
     if question_type == "tf":
-        if answer not in (0, 1):
+        choices = ["صح", "غلط"]
+        if isinstance(answer_raw, bool) or answer_raw not in (0, 1):
             return None
-        normalized_choices = ["صح", "غلط"]
-    elif question_type == "mcq":
-        if not isinstance(choices, list) or len(choices) != 4:
-            return None
-        if not all(isinstance(choice, str) for choice in choices):
-            return None
-        normalized_choices = [choice.strip() for choice in choices]
-        if not all(normalized_choices) or any(len(c) > 500 for c in normalized_choices):
-            return None
-        if answer not in range(4):
-            return None
+        answer = int(answer_raw)
     else:
-        return None
-
-    if kind in ("mcq", "tf") and question_type != kind:
-        return None
+        if len(choices) != 4 or any(not choice or len(choice) > 500 for choice in choices):
+            return None
+        if len({choice.casefold() for choice in choices}) != 4:
+            return None
+        if isinstance(answer_raw, bool) or not isinstance(answer_raw, int):
+            return None
+        if answer_raw not in range(4):
+            return None
+        answer = answer_raw
 
     return {
         "type": question_type,
         "q": question_text,
-        "choices": normalized_choices,
+        "choices": choices,
         "answer": answer,
     }
 
 
-def make_batch(grade, topic, kind, count, context):
+def make_batch(
+    grade: str,
+    topic: str,
+    kind: str,
+    amount: int,
+    context: str,
+) -> list[dict[str, Any]]:
     topic_line = "الموضوع: " + topic if topic else "غطِّ موضوعات متنوعة."
     if context:
         source_text = "اعتمد على النص التالي من المنهج فقط:\n" + context
@@ -451,7 +526,7 @@ def make_batch(grade, topic, kind, count, context):
             "وبأسلوب امتحانات الثانوية."
         )
 
-    prompt = f"""اكتب {count} أسئلة امتحان في اللغة العربية لطلاب {grade}.
+    prompt = f"""اكتب {amount} أسئلة امتحان في اللغة العربية لطلاب {grade}.
 {topic_line}
 {source_text}
 {KIND_TXT[kind]}
@@ -460,55 +535,90 @@ def make_batch(grade, topic, kind, count, context):
 - mcq: أربعة اختيارات، وanswer رقم الإجابة الصحيحة من 0 إلى 3.
 - tf: choices دائمًا ["صح","غلط"]، وanswer = 0 للصح أو 1 للغلط.
 - بمستوى امتحانات الثانوية العامة، وكل سؤال له إجابة واحدة واضحة وصحيحة.
-- أعد عدد الأسئلة المطلوب قدر الإمكان.
+- لا تكرر السؤال بصياغة مختلفة.
+- لا تضف شرحًا أو نصًا خارج JSON.
 - نص عادي بدون رموز تنسيق."""
 
-    result = get_client().models.generate_content(
+    response = get_client().models.generate_content(
         model=MODEL,
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
-            temperature=0.7,
+            temperature=0.5,
         ),
     )
 
-    data = parse_json(result.text)
-    raw_questions = data.get("questions")
+    payload = parse_json(response.text)
+    raw_questions = payload.get("questions")
     if not isinstance(raw_questions, list):
-        raise ValueError("The model response has no questions list")
+        raise ValueError("Model response does not contain a questions list")
 
-    cleaned = []
+    cleaned_questions = []
     for raw_question in raw_questions:
-        normalized = clean(raw_question, kind)
-        if normalized:
-            cleaned.append(normalized)
-    return cleaned
+        cleaned = clean_question(raw_question, kind)
+        if cleaned is not None:
+            cleaned_questions.append(cleaned)
+
+    return cleaned_questions
 
 
-def _job_question_count(job_id):
-    with JOBS_LOCK:
-        job = JOBS.get(job_id)
-        return len(job["questions"]) if job else 0
+# ============================================================
+# Thread-safe job store
+# ============================================================
+
+def cleanup_jobs_locked(now: float | None = None) -> None:
+    """Must be called while JOBS_LOCK is held."""
+    current = now if now is not None else time.time()
+
+    expired_ids = [
+        job_id
+        for job_id, job in JOBS.items()
+        if job["status"] != "running"
+        and current - job["updated_at"] > JOB_TTL_SECONDS
+    ]
+    for job_id in expired_ids:
+        JOBS.pop(job_id, None)
+
+    if len(JOBS) > MAX_STORED_JOBS:
+        completed = sorted(
+            (
+                (job_id, job["updated_at"])
+                for job_id, job in JOBS.items()
+                if job["status"] != "running"
+            ),
+            key=lambda item: item[1],
+        )
+        excess = len(JOBS) - MAX_STORED_JOBS
+        for job_id, _ in completed[:excess]:
+            JOBS.pop(job_id, None)
 
 
-def _set_job_status(job_id, status, error=None):
+def set_job_status(job_id: str, status: str) -> None:
     with JOBS_LOCK:
         job = JOBS.get(job_id)
         if job is not None:
             job["status"] = status
-            if error:
-                job["error"] = error
+            job["updated_at"] = time.time()
 
 
-def run_job(job_id, grade, topic, count, kind):
-    seen = set()
+def run_job(job_id: str, grade: str, topic: str, count: int, kind: str) -> None:
+    seen: set[str] = set()
     failures = 0
+    max_attempts = 5
 
     try:
-        chunks = load_chunks(CATALOG.get(grade, ""))
+        chunks = load_chunks(CATALOG.get(grade))
+        while failures < max_attempts:
+            with JOBS_LOCK:
+                job = JOBS.get(job_id)
+                if job is None:
+                    return
+                current_count = len(job["questions"])
 
-        while _job_question_count(job_id) < count and failures < 4:
-            remaining = count - _job_question_count(job_id)
+            if current_count >= count:
+                break
+
+            remaining = count - current_count
             batch_size = min(5, remaining)
 
             try:
@@ -534,97 +644,116 @@ def run_job(job_id, grade, topic, count, kind):
                     if len(job["questions"]) >= count:
                         break
 
-                    # Normalize whitespace/case for a more reliable duplicate check.
-                    fingerprint = " ".join(question["q"].casefold().split())
-                    if fingerprint in seen:
+                    normalized = re.sub(
+                        r"\s+", " ", question["q"].casefold()
+                    ).strip()
+                    if normalized in seen:
                         continue
 
-                    seen.add(fingerprint)
+                    seen.add(normalized)
                     job["questions"].append(question)
                     added += 1
 
+                job["updated_at"] = time.time()
+
             if added == 0:
                 failures += 1
+            else:
+                failures = 0
 
         with JOBS_LOCK:
             job = JOBS.get(job_id)
             if job is None:
                 return
-
             generated = len(job["questions"])
             if generated == count:
                 job["status"] = "done"
-                job.pop("error", None)
             elif generated:
                 job["status"] = "partial"
-                job["error"] = "تعذر توليد العدد الكامل من الأسئلة."
             else:
                 job["status"] = "error"
-                job["error"] = "تعذر توليد الأسئلة. حاول مرة أخرى."
+            job["updated_at"] = time.time()
 
     except Exception:
         logger.exception("Unexpected exam job failure; job_id=%s", job_id)
         with JOBS_LOCK:
             job = JOBS.get(job_id)
             if job is not None:
-                if job["questions"]:
-                    job["status"] = "partial"
-                    job["error"] = "حدث خطأ بعد توليد بعض الأسئلة."
-                else:
-                    job["status"] = "error"
-                    job["error"] = "حدث خطأ أثناء إنشاء الامتحان."
+                job["status"] = "partial" if job["questions"] else "error"
+                job["updated_at"] = time.time()
 
 
-def cleanup_jobs_locked():
-    """Remove expired finished jobs and enforce a storage cap."""
-    now = time.monotonic()
+def exam_future_finished(job_id: str, future) -> None:
+    """Release capacity and convert uncaught worker failures into a visible state."""
+    try:
+        exception = future.exception()
+        if exception is not None:
+            logger.error(
+                "Exam worker crashed; job_id=%s",
+                job_id,
+                exc_info=(type(exception), exception, exception.__traceback__),
+            )
+            with JOBS_LOCK:
+                job = JOBS.get(job_id)
+                if job is not None and job["status"] == "running":
+                    job["status"] = "partial" if job["questions"] else "error"
+                    job["updated_at"] = time.time()
+    finally:
+        EXAM_SLOTS.release()
 
-    expired_ids = [
-        job_id
-        for job_id, job in JOBS.items()
-        if job["status"] != "running"
-        and now - job["created_at"] > JOB_TTL_SECONDS
-    ]
-    for job_id in expired_ids:
-        JOBS.pop(job_id, None)
 
-    if len(JOBS) > MAX_STORED_JOBS:
-        finished = sorted(
-            (
-                (job_id, job)
-                for job_id, job in JOBS.items()
-                if job["status"] != "running"
-            ),
-            key=lambda item: item[1]["created_at"],
-        )
-        excess = len(JOBS) - MAX_STORED_JOBS
-        for job_id, _ in finished[:excess]:
-            JOBS.pop(job_id, None)
-
+# ============================================================
+# Exam endpoints
+# ============================================================
 
 @app.post("/exam/start")
-def exam_start(req: ExamReq):
+def exam_start(req: ExamReq, request: Request):
+    enforce_rate_limit(request, "exam")
+
     if req.grade not in CATALOG:
         raise HTTPException(status_code=400, detail="الصف ده مش موجود.")
+    if req.kind not in KIND_TXT:
+        raise HTTPException(status_code=400, detail="نوع الأسئلة غير معروف.")
 
-    topic = req.topic.strip()
-    if not JOB_SLOTS.acquire(blocking=False):
+    topic = req.topic.strip()[:80]
+    if not os.getenv("GEMINI_API_KEY"):
+        raise HTTPException(
+            status_code=503,
+            detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+        )
+    if EXAM_EXECUTOR is None:
+        raise HTTPException(status_code=503, detail="خدمة إنشاء الامتحانات غير جاهزة.")
+
+    if not EXAM_SLOTS.acquire(blocking=False):
         raise HTTPException(
             status_code=503,
             detail="السيرفر مشغول حاليًا. حاول بعد قليل.",
+            headers={"Retry-After": "10"},
         )
 
     job_id = uuid.uuid4().hex
-    with JOBS_LOCK:
-        cleanup_jobs_locked()
-        JOBS[job_id] = {
-            "status": "running",
-            "questions": [],
-            "total": req.count,
-            "created_at": time.monotonic(),
-        }
+    now = time.time()
 
     try:
+        with JOBS_LOCK:
+            cleanup_jobs_locked(now)
+
+            if len(JOBS) >= MAX_STORED_JOBS:
+                # Do not evict running jobs just to accept another request.
+                EXAM_SLOTS.release()
+                raise HTTPException(
+                    status_code=503,
+                    detail="مساحة متابعة الامتحانات ممتلئة مؤقتًا. حاول بعد قليل.",
+                )
+
+            JOBS[job_id] = {
+                "status": "running",
+                "questions": [],
+                "total": req.count,
+                "created_at": now,
+                "updated_at": now,
+            }
+
         future = EXAM_EXECUTOR.submit(
             run_job,
             job_id,
@@ -633,38 +762,21 @@ def exam_start(req: ExamReq):
             req.count,
             req.kind,
         )
+        future.add_done_callback(
+            lambda completed_future: exam_future_finished(job_id, completed_future)
+        )
 
-        # Release the slot even if the worker raises unexpectedly.
-        def release_slot(completed_future):
-            try:
-                exception = completed_future.exception()
-                if exception is not None:
-                    logger.error(
-                        "Exam worker crashed; job_id=%s",
-                        job_id,
-                        exc_info=(
-                            type(exception),
-                            exception,
-                            exception.__traceback__,
-                        ),
-                    )
-                    _set_job_status(
-                        job_id,
-                        "error",
-                        "حدث خطأ غير متوقع أثناء إنشاء الامتحان.",
-                    )
-            finally:
-                JOB_SLOTS.release()
-
-        future.add_done_callback(release_slot)
+    except HTTPException:
+        # Slot was released above only in the full-store branch.
+        raise
     except Exception:
         with JOBS_LOCK:
             JOBS.pop(job_id, None)
-        JOB_SLOTS.release()
+        EXAM_SLOTS.release()
         logger.exception("Could not schedule exam job")
         raise HTTPException(
             status_code=503,
-            detail="تعذر بدء إنشاء الامتحان حاليًا.",
+            detail="تعذر بدء الامتحان حاليًا. حاول مرة أخرى.",
         )
 
     return {"id": job_id}
@@ -675,7 +787,6 @@ def exam_status(job_id: str):
     with JOBS_LOCK:
         cleanup_jobs_locked()
         job = JOBS.get(job_id)
-
         if job is None:
             return {
                 "status": "missing",
@@ -684,23 +795,21 @@ def exam_status(job_id: str):
                 "total": 0,
             }
 
-        # Return a snapshot so the response is not reading a list while a
-        # worker is appending to it.
         questions = list(job["questions"])
-        response = {
-            "status": job["status"],
-            "questions": questions,
-            "done": len(questions),
-            "total": job["total"],
-        }
-        if job.get("error"):
-            response["error"] = job["error"]
-        return response
+        status = job["status"]
+        total = job["total"]
+
+    return {
+        "status": status,
+        "questions": questions,
+        "done": len(questions),
+        "total": total,
+    }
 
 
-# ---------------------------------------------------------------------------
-# Static website (must remain last so it does not shadow API routes)
-# ---------------------------------------------------------------------------
+# ============================================================
+# Static frontend (keep this mount last so it does not shadow API routes)
+# ============================================================
 
 WEB = os.path.join(BASE, "web")
 if os.path.isdir(WEB):
