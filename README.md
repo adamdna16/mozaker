@@ -1,1 +1,1 @@
-# none completed AI product  (58 days left)
+# None Completed AI Product  (58 days left)
