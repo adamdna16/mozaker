@@ -1,0 +1,59 @@
+const fs = require("fs"), vm = require("vm");
+const src = fs.readFileSync("/home/claude/mozaker-main/web/exam.js", "utf8");
+
+function makeEnv(fetchImpl) {
+  const els = {};
+  const mk = () => ({ hidden:false, textContent:"", value:"", style:{}, disabled:false, checked:true,
+    classList:{toggle(){}}, append(){}, replaceChildren(){}, addEventListener(){}, focus(){}, select(){}, scrollIntoView(){} });
+  const document = {
+    querySelector(s){ return els[s] || (els[s] = mk()); },
+    createElement(){ return mk(); }
+  };
+  const ctx = { document, location:{protocol:"http:", origin:"http://t"}, fetch:fetchImpl,
+    setTimeout:(f)=>setTimeout(f,0), console, JSON, Math, parseInt, Array, Object, Error, Promise, encodeURIComponent, window:{print(){}}, navigator:{} };
+  vm.createContext(ctx);
+  vm.runInContext(src + "\n;this.__poll=poll;this.__apiError=apiError;this.__get=()=>({q:questions});", ctx);
+  return { ctx, els };
+}
+const resp = (status, body) => ({ ok: status < 400, status, json: async () => body });
+let pass = 0, fail = 0;
+const check = (n, c) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n); };
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("TIMEOUT (infinite loop)")), ms))]);
+
+(async () => {
+  // 1) partial terminates and shows questions
+  let n = 0;
+  let { ctx, els } = makeEnv(async () => { n++; return resp(200, { status: n < 2 ? "running" : "partial", questions: [{q:"a",choices:["1","2"],type:"mcq",answer:0}], done: 1, total: 3 }); });
+  try { await withTimeout(ctx.__poll("abc"), 2000); check("poll stops on 'partial'", true);
+        check("partial message mentions 1 of 3", /1.*3/.test(els["#msg"].textContent)); }
+  catch (e) { check("poll stops on 'partial': " + e.message, false); }
+
+  // 2) done
+  ({ ctx, els } = makeEnv(async () => resp(200, { status: "done", questions: [{q:"a",choices:["1","2"],type:"mcq",answer:0}], done: 1, total: 1 })));
+  await withTimeout(ctx.__poll("x"), 2000); check("poll stops on 'done'", els["#msg"].textContent.includes("جاهز"));
+
+  // 3) error / missing throw
+  for (const st of ["error", "missing"]) {
+    ({ ctx } = makeEnv(async () => resp(200, { status: st, questions: [], done: 0, total: 0 })));
+    try { await withTimeout(ctx.__poll("x"), 2000); check("poll throws on " + st, false); } catch (e) { check("poll throws on " + st, !/TIMEOUT/.test(e.message)); }
+  }
+
+  // 4) network failures: gives up after retries instead of hanging
+  ({ ctx } = makeEnv(async () => { throw new Error("net"); }));
+  try { await withTimeout(ctx.__poll("x"), 3000); check("poll gives up on repeated network failure", false); }
+  catch (e) { check("poll gives up on repeated network failure", /انقطع/.test(e.message)); }
+
+  // 5) transient failure then recovery
+  let k = 0;
+  ({ ctx } = makeEnv(async () => { if (++k < 3) throw new Error("net"); return resp(200, { status: "done", questions: [], done: 0, total: 0 }); }));
+  try { await withTimeout(ctx.__poll("x"), 3000); check("poll recovers after transient failures", true); } catch (e) { check("poll recovers after transient failures: " + e.message, false); }
+
+  // 6) apiError parsing
+  ({ ctx } = makeEnv(async () => null));
+  check("apiError string detail", await ctx.__apiError(resp(503, { detail: "السيرفر مشغول" }), "fb") === "السيرفر مشغول");
+  check("apiError list detail (422)", /غير صحيحة/.test(await ctx.__apiError(resp(422, { detail: [{ loc: [] }] }), "fb")));
+  check("apiError non-JSON falls back", await ctx.__apiError({ json: async () => { throw new Error("x"); } }, "fb") === "fb");
+
+  console.log(`\n${pass}/${pass + fail} passed`);
+  process.exit(fail ? 1 : 0);
+})();
