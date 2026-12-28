@@ -265,9 +265,11 @@ async function ask(chat, state) {
             state.full += dec.decode(value, { stream: true });
         }
         if (!state.full.trim()) throw new Error("empty");
-        if (state.full.startsWith("\n\n[MOZAKER_ERROR]")) {
+        const errorMarker = "\n\n[MOZAKER_ERROR]";
+        const errorAt = state.full.indexOf(errorMarker);
+        if (errorAt !== -1) {
             failed = true;
-            state.full = state.full.slice("\n\n[MOZAKER_ERROR]".length).trim();
+            state.full = (state.full.slice(0, errorAt) + state.full.slice(errorAt + errorMarker.length)).trim();
         }
     } catch (e) {
         failed = true;
