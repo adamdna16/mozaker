@@ -208,6 +208,7 @@ async function startLive() {
       liveActive = false;
       $("startLive").disabled = false;
       $("stopLive").disabled = true;
+      if (liveStream || liveContext) stopLive();
     };
     await new Promise((resolve, reject) => {
       liveSocket.addEventListener("open", resolve, {once:true});
