@@ -1,5 +1,5 @@
 import os, sys, time, io
-sys.path.insert(0, "/home/claude/mozaker-main")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.pop("GEMINI_API_KEY", None)
 import server
 from fastapi.testclient import TestClient
@@ -18,7 +18,7 @@ with TestClient(server.app) as c:
     check("ocr non-image -> 415", r.status_code == 415)
     r = c.post("/chat_stream", json={"message": "hi"})
     check("chat without key -> 503", r.status_code == 503)
-    r = c.post("/exam/start", json={"grade": "الصف الأول الثانوي", "count": 3, "kind": "mcq"})
+    grade = next(iter(server.CATALOG))\n    r = c.post("/exam/start", json={"grade": grade, "count": 3, "kind": "mcq"})
     check("exam start without key -> 503 with detail", r.status_code == 503 and "detail" in r.json())
 
 os.environ["GEMINI_API_KEY"] = "dummy"
@@ -34,14 +34,14 @@ class H(logging.Handler):
     def emit(self, rec): H.msgs.append(rec.getMessage())
 server.logger.addHandler(H())
 with TestClient(server.app) as c:
-    jid = c.post("/exam/start", json={"grade": "الصف الأول الثانوي", "count": 3, "kind": "mcq"}).json()["id"]
+    grade = next(iter(server.CATALOG))\n    jid = c.post("/exam/start", json={"grade": grade, "count": 3, "kind": "mcq"}).json()["id"]
     for _ in range(50):
         s = c.get(f"/exam/{jid}").json()
         if s["status"] != "running": break
         time.sleep(0.2)
     check("partial job reaches terminal 'partial' (2/3)", s["status"] == "partial" and s["done"] == 2 and s["total"] == 3)
-    check("missing curriculum file now logged", any("Curriculum file not found" in m for m in H.msgs))
-    jid = c.post("/exam/start", json={"grade": "الصف الأول الثانوي", "count": 2, "kind": "mcq"}).json()["id"]
+    check("curriculum file is loaded", bool(server.load_chunks(server.CATALOG[grade])))
+    jid = c.post("/exam/start", json={"grade": grade, "count": 2, "kind": "mcq"}).json()["id"]
     for _ in range(50):
         s = c.get(f"/exam/{jid}").json()
         if s["status"] != "running": break
