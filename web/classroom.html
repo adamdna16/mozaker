@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الفصل الذكي | مُذاكِر</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="classroom.css">
+</head>
+<body>
+<header><a href="/">مُذاكِر</a><span>الفصل الذكي</span><a href="/">العودة للرئيسية</a></header>
+<main>
+<section id="entry" class="panel">
+<div class="eyebrow">تعلموا معًا · مدرس Gemini</div><h1>فصلكم، ومدرسكم الذكي</h1>
+<p>أنشئ غرفة وادعُ أصحابك بكود، أو انضم إلى غرفة موجودة. اختاروا الصف الدراسي أولًا عشان المدرس يشرح بالمستوى المناسب.</p>
+<label>اسم العرض<input id="name" maxlength="30" placeholder="مثال: أحمد"></label>
+<label>الصف الدراسي<select id="grade"><option value="">اختار الصف الدراسي</option></select></label>
+<div class="actions"><button id="create">إنشاء غرفة</button><div class="join"><input id="code" maxlength="6" placeholder="كود الغرفة" aria-label="كود الغرفة"><button id="join">انضمام</button></div></div>
+<p id="entryStatus" class="status" role="status"></p>
+</section>
+<section id="classroom" hidden>
+<div class="roomtop panel"><div><span class="eyebrow">غرفة المذاكرة</span><h2>كود الغرفة: <b id="roomCode"></b></h2><small id="roomGrade"></small></div><button id="copyCode" class="secondary">نسخ الكود</button></div>
+<div class="layout">
+<section class="panel boardpanel"><div class="panelhead"><h2>السبورة المشتركة</h2><div class="tools"><input id="penColor" type="color" value="#e0b95f" aria-label="لون القلم"><button id="clearBoard" class="secondary">مسح السبورة</button></div></div><canvas id="board" aria-label="سبورة تفاعلية"></canvas><small>ارسم بالماوس أو باللمس؛ الرسم يتزامن مع الموجودين في الغرفة.</small></section>
+<aside class="side">
+<section class="panel teacher"><div class="teachericon">م</div><div><b>مدرس مُذاكِر · Gemini</b><small>جاهز للإجابة عن أسئلتكم</small></div><div id="teacherAnswer" class="answer">أهلًا بكم! اسألوني عن الدرس وسأساعدكم في فهمه.</div><form id="askForm"><input id="question" maxlength="1500" placeholder="اسأل المدرس..." required><button>اسأل</button></form><button id="speak" class="secondary" type="button">🔊 اقرأ آخر إجابة</button></section>
+<section class="panel chat"><h2>دردشة الفصل</h2><div id="members" class="members"></div><div id="messages" class="messages" aria-live="polite"></div><form id="chatForm"><input id="chatText" maxlength="1000" placeholder="اكتب رسالة..." required><button>إرسال</button></form></section>
+</aside></div><p id="roomStatus" class="status" role="status"></p>
+</section>
+</main>
+<script src="classroom.js"></script>
+</body></html>
