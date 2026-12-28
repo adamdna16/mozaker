@@ -10,6 +10,11 @@ const msgsEl = $("#msgs"), listEl = $("#list"), inp = $("#inp"), sendBtn = $("#s
 const dot = $("#dot"), st = $("#st"), side = $("#side"), scrim = $("#scrim"), pop = $("#pop");
 const att = $("#att"), attImg = $("#attImg"), attName = $("#attName"), attSt = $("#attSt");
 const fileEl = $("#file"), attachBtn = $("#attachBtn");
+const jumpBottom = $("#jumpBottom");
+let userPausedScroll = false;
+function nearBottom() { return msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 80; }
+function updateJump() { if (jumpBottom) jumpBottom.classList.toggle("show", !nearBottom() && msgsEl.scrollHeight > msgsEl.clientHeight); }
+function scrollToLatest() { msgsEl.scrollTop = msgsEl.scrollHeight; updateJump(); }
 const NEW_TITLE = "محادثة جديدة";
 const SUGG = ["اشرح لي درس النحو", "إنت مين؟", "اعمل لي جدول مذاكرة"];
 
@@ -46,7 +51,6 @@ function bubble(cls, txt, img) {
     }
     d.append(document.createTextNode(txt));
     msgsEl.append(d);
-    msgsEl.scrollTop = msgsEl.scrollHeight;
     return d;
 }
 
@@ -221,7 +225,7 @@ function paint(chat, state) {
     if (cur === chat && state.el) {
         state.el.className = "m b streaming";
         state.el.textContent = state.text;
-        msgsEl.scrollTop = msgsEl.scrollHeight;
+        updateJump();
     }
 }
 
@@ -303,6 +307,10 @@ function send(text, a) {
     live.set(chat, state);
     saveAll();
     render();
+    const lastUserBubble = msgsEl.querySelector(".m.u:last-of-type");
+    if (lastUserBubble) msgsEl.scrollTop = Math.max(0, lastUserBubble.offsetTop - msgsEl.offsetTop - 8);
+    userPausedScroll = true;
+    updateJump();
     queue = queue.then(() => ask(chat, state));
 }
 
@@ -372,6 +380,14 @@ document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
 listEl.addEventListener("scroll", closePop);
 addEventListener("resize", closePop);
+msgsEl.addEventListener("scroll", updateJump, { passive:true });
+if (jumpBottom) jumpBottom.addEventListener("click", () => { scrollToLatest(); });
+if (window.visualViewport) {
+    const fitViewport = () => { document.documentElement.style.setProperty("--chat-vh", window.visualViewport.height + "px"); };
+    window.visualViewport.addEventListener("resize", fitViewport);
+    window.visualViewport.addEventListener("scroll", fitViewport);
+    fitViewport();
+}
 
 // ابدأ بمحادثة جديدة عند فتح الصفحة، مع الاحتفاظ بالمحادثات السابقة في السجل.
 newChat();
