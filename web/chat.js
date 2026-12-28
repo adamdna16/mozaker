@@ -265,14 +265,18 @@ async function ask(chat, state) {
             state.full += dec.decode(value, { stream: true });
         }
         if (!state.full.trim()) throw new Error("empty");
+        if (state.full.startsWith("\n\n[MOZAKER_ERROR]")) {
+            failed = true;
+            state.full = state.full.slice("\n\n[MOZAKER_ERROR]".length).trim();
+        }
     } catch (e) {
-        failed = !state.full.trim();
+        failed = true;
     } finally {
         clearTimeout(t);
         while (!failed && state.text.length < state.full.length) await sleep(20);
         clearInterval(typer);
         if (failed) {
-            chat.msgs.push({ role: "assistant", content: "حصل خطأ في الاتصال بالسيرفر. جرّب تاني بعد شوية.", err: true });
+            chat.msgs.push({ role: "assistant", content: state.full || "حصل خطأ في الاتصال بالسيرفر. جرّب تاني بعد شوية.", err: true });
         } else {
             chat.msgs.push({ role: "assistant", content: state.full });
         }
