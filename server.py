@@ -195,10 +195,18 @@ OCR_PROMPT = (
     "إذا لم يكن فيها نص واضح اكتب كلمة واحدة فقط: لا_يوجد"
 )
 
+# اعرض فقط ملفات المناهج الموجودة فعليًا داخل المستودع.
+# أسماء الصفوف هنا مطابقة لرموز الملفات المتاحة، ولا نفترض وجود صفوف غير مرفوعة.
+CURRICULUM_DIR = os.path.join(BASE, "data", "data", "texts")
+CURRICULUM_FILES = {
+    "الصف الأول": "arabic_g1.txt",
+    "الصف الثالث": "arabic_g3.txt",
+    "الصف الرابع": "arabic_g4.txt",
+}
 CATALOG = {
-    "الصف الأول الثانوي": "arabic_s1.txt",
-    "الصف الثاني الثانوي": "arabic_s2.txt",
-    "الصف الثالث الثانوي": "arabic_s3.txt",
+    grade: filename
+    for grade, filename in CURRICULUM_FILES.items()
+    if os.path.isfile(os.path.join(CURRICULUM_DIR, filename))
 }
 
 KIND_TXT = {
@@ -618,6 +626,11 @@ def run_job(job_id: str, grade: str, topic: str, count: int, kind: str) -> None:
 
     try:
         chunks = load_chunks(CATALOG.get(grade))
+        if not chunks:
+            logger.error("No usable curriculum text for grade=%s", grade)
+            set_job_status(job_id, "error")
+            return
+
         while failures < max_attempts:
             with JOBS_LOCK:
                 job = JOBS.get(job_id)
@@ -721,7 +734,11 @@ def exam_start(req: ExamReq, request: Request):
     enforce_rate_limit(request, "exam")
 
     if req.grade not in CATALOG:
-        raise HTTPException(status_code=400, detail="الصف ده مش موجود.")
+        available = "، ".join(CATALOG) or "لا توجد مناهج مرفوعة"
+        raise HTTPException(
+            status_code=400,
+            detail=f"الصف غير متاح. الصفوف الموجودة حاليًا: {available}.",
+        )
     if req.kind not in KIND_TXT:
         raise HTTPException(status_code=400, detail="نوع الأسئلة غير معروف.")
 
