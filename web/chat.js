@@ -199,7 +199,8 @@ function removeChat(c) {
     saveAll();
     if (cur === c) {
         cur = null;
-        if (chats.length) openChat(ordered()[0]); else newChat();
+        // ابدأ دائمًا بمحادثة جديدة عند فتح الصفحة، مع الاحتفاظ بالمحادثات السابقة في السجل.
+newChat();
     } else {
         renderList();
     }
