@@ -196,19 +196,20 @@ OCR_PROMPT = (
     "إذا لم يكن فيها نص واضح اكتب كلمة واحدة فقط: لا_يوجد"
 )
 
-# اعرض فقط ملفات المناهج الموجودة فعليًا داخل المستودع.
-# أسماء الصفوف هنا مطابقة لرموز الملفات المتاحة، ولا نفترض وجود صفوف غير مرفوعة.
+# فهرس مبدئي للصفوف والمواد المستهدفة للعام الدراسي 2026-2027.
+# روابط الكتب الرسمية تعرضها الوزارة؛ لا ننسخ ملفات الكتب المحمية داخل المستودع.
 CURRICULUM_DIR = os.path.join(BASE, "data", "data", "texts")
-CURRICULUM_FILES = {
-    "الصف الأول": "arabic_g1.txt",
-    "الصف الثالث": "arabic_g3.txt",
-    "الصف الرابع": "arabic_g4.txt",
+OFFICIAL_BOOKS_URL = "https://studentbooks.moe.gov.eg/Books"
+GRADE_SUBJECTS = {
+    "الصف الخامس الابتدائي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "العلوم", "الدراسات الاجتماعية", "تكنولوجيا المعلومات", "التربية الدينية"],
+    "الصف الأول الإعدادي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "العلوم", "الدراسات الاجتماعية", "تكنولوجيا المعلومات", "التربية الدينية"],
+    "الصف الأول الثانوي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الفيزياء", "الكيمياء", "الأحياء", "التاريخ", "الجغرافيا", "الفلسفة والمنطق"],
+    "الصف الثاني الثانوي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الفيزياء", "الكيمياء", "الأحياء", "التاريخ", "الجغرافيا"],
+    "الصف الثالث الثانوي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الفيزياء", "الكيمياء", "الأحياء", "التاريخ", "الجغرافيا"],
 }
-CATALOG = {
-    grade: filename
-    for grade, filename in CURRICULUM_FILES.items()
-    if os.path.isfile(os.path.join(CURRICULUM_DIR, filename))
-}
+# لا يوجد حتى الآن محتوى كتابي مرخّص ومفهرس داخل المشروع لهذه الصفوف.
+CURRICULUM_FILES: dict[tuple[str, str], str] = {}
+CATALOG = GRADE_SUBJECTS
 
 KIND_TXT = {
     "mcq": "كل الأسئلة اختيار من متعدد (type = mcq).",
@@ -227,7 +228,9 @@ class ChatReq(BaseModel):
 
 
 class ExamReq(BaseModel):
-    grade: str
+    grade: str = Field(min_length=1, max_length=80)
+    subject: str = Field(min_length=1, max_length=80)
+    term: str = Field(default="العام الدراسي 2026-2027", max_length=80)
     topic: str = Field(default="", max_length=200)
     count: int = Field(ge=1, le=MAX_EXAM_QUESTIONS)
     kind: str = Field(default="mcq", max_length=10)
@@ -244,7 +247,15 @@ def health():
 
 @app.get("/catalog")
 def catalog():
-    return {"grades": list(CATALOG.keys())}
+    return {
+        "academic_year": "2026-2027",
+        "grades": [
+            {"name": grade, "subjects": subjects}
+            for grade, subjects in CATALOG.items()
+        ],
+        "official_books_url": OFFICIAL_BOOKS_URL,
+        "curriculum_note": "فهرس المواد جاهز، لكن ربط محتوى الكتب والتحقق من مطابقته لكل مادة ما زال قيد الاستكمال.",
+    }
 
 
 # ============================================================
@@ -531,6 +542,8 @@ def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
 
 def make_batch(
     grade: str,
+    subject: str,
+    term: str,
     topic: str,
     kind: str,
     amount: int,
@@ -541,11 +554,11 @@ def make_batch(
         source_text = "اعتمد على النص التالي من المنهج فقط:\n" + context
     else:
         source_text = (
-            "التزم بمستوى منهج اللغة العربية لهذه المرحلة "
-            "وبأسلوب امتحانات الثانوية."
+            f"أنشئ أسئلة تعليمية عامة في {subject} بمستوى {grade}، للفصل/الفترة {term}. "
+            "لا تدّعِ أنها مطابقة حرفيًا لكتاب الوزارة؛ تجنب التفاصيل شديدة التخصص إذا لم تكن متأكدًا."
         )
 
-    prompt = f"""اكتب {amount} أسئلة امتحان في اللغة العربية لطلاب {grade}.
+    prompt = f"""اكتب {amount} أسئلة امتحان في مادة {subject} لطلاب {grade}، {term}.
 {topic_line}
 {source_text}
 {KIND_TXT[kind]}
@@ -620,17 +633,15 @@ def set_job_status(job_id: str, status: str) -> None:
             job["updated_at"] = time.time()
 
 
-def run_job(job_id: str, grade: str, topic: str, count: int, kind: str) -> None:
+def run_job(job_id: str, grade: str, subject: str, term: str, topic: str, count: int, kind: str) -> None:
     seen: set[str] = set()
     failures = 0
     max_attempts = 5
 
     try:
-        chunks = load_chunks(CATALOG.get(grade))
+        chunks = load_chunks(CURRICULUM_FILES.get((grade, subject)))
         if not chunks:
-            logger.error("No usable curriculum text for grade=%s", grade)
-            set_job_status(job_id, "error")
-            return
+            logger.warning("No licensed curriculum text indexed for %s / %s; generating clearly-labelled general practice.", grade, subject)
 
         while failures < max_attempts:
             with JOBS_LOCK:
@@ -648,6 +659,8 @@ def run_job(job_id: str, grade: str, topic: str, count: int, kind: str) -> None:
             try:
                 batch = make_batch(
                     grade,
+                    subject,
+                    term,
                     topic,
                     kind,
                     batch_size,
@@ -735,11 +748,9 @@ def exam_start(req: ExamReq, request: Request):
     enforce_rate_limit(request, "exam")
 
     if req.grade not in CATALOG:
-        available = "، ".join(CATALOG) or "لا توجد مناهج مرفوعة"
-        raise HTTPException(
-            status_code=400,
-            detail=f"الصف غير متاح. الصفوف الموجودة حاليًا: {available}.",
-        )
+        raise HTTPException(status_code=400, detail="الصف الدراسي غير متاح.")
+    if req.subject not in CATALOG[req.grade]:
+        raise HTTPException(status_code=400, detail="المادة غير متاحة لهذا الصف.")
     if req.kind not in KIND_TXT:
         raise HTTPException(status_code=400, detail="نوع الأسئلة غير معروف.")
 
@@ -786,6 +797,8 @@ def exam_start(req: ExamReq, request: Request):
             run_job,
             job_id,
             req.grade,
+            req.subject,
+            req.term,
             topic,
             req.count,
             req.kind,
