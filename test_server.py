@@ -11,6 +11,7 @@ def check(name, cond):
 
 with TestClient(server.app) as c:
     check("health ok", c.get("/health").json()["ok"] is True)
+    check("homepage is served", c.get("/").status_code == 200)
     check("catalog lists 3 grades", len(c.get("/catalog").json()["grades"]) == 3)
     r = c.post("/ocr", files={"file": ("a.png", io.BytesIO(PNG), "image/png")})
     check("ocr without key -> 503 (was 502)", r.status_code == 503)
@@ -21,6 +22,11 @@ with TestClient(server.app) as c:
     grade = next(iter(server.CATALOG))
     r = c.post("/exam/start", json={"grade": grade, "count": 3, "kind": "mcq"})
     check("exam start without key -> 503 with detail", r.status_code == 503 and "detail" in r.json())
+
+check("valid MCQ is accepted", server.clean_question({"type":"mcq","q":"سؤال","choices":["أ","ب","ج","د"],"answer":0}, "mcq") is not None)
+check("boolean MCQ answer is rejected", server.clean_question({"type":"mcq","q":"سؤال","choices":["أ","ب","ج","د"],"answer":True}, "mcq") is None)
+check("non-integer true/false answer is rejected", server.clean_question({"type":"tf","q":"سؤال","choices":["صح","غلط"],"answer":0.5}, "tf") is None)
+check("JSON code fences are parsed", server.parse_json('{"questions": []}') == {"questions": []})
 
 os.environ["GEMINI_API_KEY"] = "dummy"
 calls = {"n": 0}
