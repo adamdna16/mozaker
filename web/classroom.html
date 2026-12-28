@@ -15,11 +15,13 @@
 <p>أنشئ حصة خاصة بك. اتكلم مع مدرس مُذاكِر، أنهِ سؤالك بزر واضح، وسيبدأ المدرس في الإجابة. لا توجد مكالمات أو اتصالات بين الطلاب.</p>
 <label>اسم العرض<input id="name" maxlength="30" placeholder="اسم العرض"></label>
 <label>الصف الدراسي<select id="grade"><option value="">اختار الصف الدراسي</option></select></label>
+<label>المادة<select id="subject"><option value="اللغة العربية">اللغة العربية</option></select></label>
+<label>الفصل الدراسي<select id="term"><option>الترم الأول</option><option>الترم الثاني</option></select></label>
 <div class="actions"><button id="create">ابدأ حصة جديدة</button><div class="join"><input id="code" maxlength="6" placeholder="كود الحصة" aria-label="كود الحصة"><button id="join">دخول</button></div></div>
 <p id="entryStatus" class="status" role="status"></p>
 </section>
 <section id="classroom" hidden>
-<div class="roomtop panel"><div><span class="eyebrow">حصتك الخاصة</span><h2>كود الحصة: <b id="roomCode"></b></h2><small id="roomGrade"></small></div><button id="copyCode" class="secondary">نسخ الكود</button></div>
+<div class="roomtop panel"><div><span class="eyebrow">حصتك الخاصة</span><h2>كود الحصة: <b id="roomCode"></b></h2><small id="roomGrade"></small><small id="roomSubject"></small></div><button id="copyCode" class="secondary">نسخ الكود</button></div>
 <div class="layout">
 <section class="panel boardpanel">
 <div class="panelhead"><div><h2>سبورة الشرح</h2><small>ارسم أو اكتب على السبورة أثناء المذاكرة.</small></div><div class="tools"><input id="penColor" type="color" value="#244a9b" aria-label="لون القلم"><button id="clearBoard" class="secondary">مسح السبورة</button></div></div>
