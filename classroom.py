@@ -1,4 +1,5 @@
 """Private one-student AI classroom rooms for Mozaker."""
+import json
 import secrets
 import time
 from collections import defaultdict
@@ -100,15 +101,47 @@ async def teacher_reply(payload: dict):
                     "ابدأ بالإجابة المباشرة ثم مثال بسيط عند الحاجة. "
                     "لا تفترض أن الطالب فهم؛ اختم بسؤال تحقق قصير أو اطلب منه تجربة خطوة بنفسه. "
                     "إذا كان السؤال غامضًا فاسأل سؤال توضيح واحدًا. "
-                    "لا تطلب بيانات شخصية، ولا تجب عن أمور خارج الدراسة إلا باعتذار لطيف."
+                    "لا تطلب بيانات شخصية، ولا تجب عن أمور خارج الدراسة إلا باعتذار لطيف. "
+                    "أعد النتيجة بصيغة JSON فقط دون Markdown: "
+                    "{\\\"answer\\\":\\\"شرح واضح للطالب\\\",\\\"actions\\\":[...]} "
+                    "actions اختياري ويمكن أن يحتوي عناصر من الأنواع: "
+                    "{\\\"type\\\":\\\"text\\\",\\\"x\\\":0.1,\\\"y\\\":0.2,\\\"text\\\":\\\"عنوان\\\"}, "
+                    "{\\\"type\\\":\\\"line\\\",\\\"x1\\\":0.1,\\\"y1\\\":0.2,\\\"x2\\\":0.8,\\\"y2\\\":0.2}, "
+                    "{\\\"type\\\":\\\"circle\\\",\\\"x\\\":0.5,\\\"y\\\":0.5,\\\"r\\\":0.12}, "
+                    "{\\\"type\\\":\\\"rect\\\",\\\"x\\\":0.1,\\\"y\\\":0.2,\\\"w\\\":0.4,\\\"h\\\":0.2}. "
+                    "كل الإحداثيات نسب بين 0 و1. استخدم السبورة فقط إذا كان الرسم أو التنظيم البصري سيساعد فعلًا."
                 ),
             ),
         )
-        answer = (response.text or "").strip()
-        if not answer:
+        raw = (response.text or "").strip()
+        if not raw:
             raise ValueError("Empty Gemini response")
-        await broadcast(code, {"type": "teacher", "answer": answer, "grade": grade})
-        return {"answer": answer, "grade": grade}
+        try:
+            parsed = json.loads(raw)
+            answer = str(parsed.get("answer", "")).strip()
+            actions = parsed.get("actions", [])
+        except (json.JSONDecodeError, AttributeError):
+            answer, actions = raw, []
+        if not answer:
+            answer = raw
+        safe_actions = []
+        if isinstance(actions, list):
+            for item in actions[:20]:
+                if not isinstance(item, dict) or item.get("type") not in {"text", "line", "circle", "rect"}:
+                    continue
+                clean = {"type": item["type"]}
+                for key in ("x", "y", "x1", "y1", "x2", "y2", "r", "w", "h"):
+                    value = item.get(key)
+                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                        clean[key] = max(0.0, min(1.0, float(value)))
+                if item["type"] == "text":
+                    clean["text"] = str(item.get("text", ""))[:120]
+                    if clean["text"] and "x" in clean and "y" in clean:
+                        safe_actions.append(clean)
+                elif all(key in clean for key in ({"line": ("x1", "y1", "x2", "y2"), "circle": ("x", "y", "r"), "rect": ("x", "y", "w", "h")}[item["type"]])):
+                    safe_actions.append(clean)
+        await broadcast(code, {"type": "teacher", "answer": answer, "actions": safe_actions, "grade": grade})
+        return {"answer": answer, "actions": safe_actions, "grade": grade}
     except HTTPException:
         raise
     except Exception as exc:
