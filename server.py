@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
+from classroom import router as classroom_router
 
 
 # ============================================================
@@ -119,6 +120,8 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan,
 )
+
+app.include_router(classroom_router)
 
 app.add_middleware(
     CORSMiddleware,
