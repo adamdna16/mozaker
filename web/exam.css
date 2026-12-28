@@ -263,3 +263,20 @@ body:has(.fm) h2{font-size:clamp(29px,4vw,40px);margin-bottom:24px}
 .acts button{border-radius:11px}
 #gfbox{border:1px solid var(--line);border-radius:18px;padding:24px;background:var(--card)}
 @media(max-width:650px){.fm{grid-template-columns:1fr}.fm fieldset:first-child,.fm fieldset:nth-of-type(2),.fm .one:nth-of-type(1){grid-column:auto}.fm>.btn{width:100%}}
+
+
+/* Clean exam page */
+body:has(.fm) { background: #f5f6f4; color: #202923; }
+body:has(.fm) section.noprint:first-of-type {
+  background: #fff; border: 1px solid #e1e6e1; border-radius: 12px;
+  box-shadow: none; padding: clamp(18px, 4vw, 32px);
+}
+body:has(.fm) h2, legend { color: #28785f; }
+.one { color: #344139; }
+.one input, #gfbox textarea { background: #fff; color: #202923; border-color: #d7ded8; }
+.pill span { background: #fff; color: #344139; border-color: #d7ded8; border-radius: 9px; }
+.pill input:checked+span { background: #e6f1eb; color: #20553f; border-color: #b9d2c6; box-shadow: none; }
+.fm>.btn { background: #28785f; color: #fff; box-shadow: none; }
+.paper { box-shadow: none; border: 1px solid #e1e6e1; }
+.acts, #gfbox { background: #fff; border-color: #e1e6e1; box-shadow: none; }
+.acts button { color: #28785f; border-color: #b9d2c6; }

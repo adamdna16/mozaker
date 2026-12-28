@@ -200,15 +200,20 @@ OCR_PROMPT = (
 # أسماء الصفوف هنا مطابقة لرموز الملفات المتاحة، ولا نفترض وجود صفوف غير مرفوعة.
 CURRICULUM_DIR = os.path.join(BASE, "data", "data", "texts")
 CURRICULUM_FILES = {
-    "الصف الأول": "arabic_g1.txt",
-    "الصف الثالث": "arabic_g3.txt",
-    "الصف الرابع": "arabic_g4.txt",
+    "الصف الأول الابتدائي": "arabic_g1.txt",
+    "الصف الثالث الابتدائي": "arabic_g3.txt",
+    "الصف الرابع الابتدائي": "arabic_g4.txt",
 }
-CATALOG = {
-    grade: filename
-    for grade, filename in CURRICULUM_FILES.items()
-    if os.path.isfile(os.path.join(CURRICULUM_DIR, filename))
+GRADE_SUBJECTS = {
+    **{f"الصف {n} الابتدائي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "العلوم", "الدراسات الاجتماعية", "تكنولوجيا المعلومات والاتصالات", "التربية الدينية"] for n in ("الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس")},
+    **{f"الصف {n} الإعدادي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "العلوم", "الدراسات الاجتماعية", "تكنولوجيا المعلومات والاتصالات", "التربية الدينية"] for n in ("الأول", "الثاني", "الثالث")},
+    "الصف الأول الثانوي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الفيزياء", "الكيمياء", "الأحياء", "التاريخ", "الجغرافيا", "الفلسفة والمنطق"],
+    "الصف الثاني الثانوي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الفيزياء", "الكيمياء", "الأحياء", "التاريخ", "الجغرافيا"],
+    "الصف الثالث الثانوي": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الفيزياء", "الكيمياء", "الأحياء", "التاريخ", "الجغرافيا"],
 }
+CATALOG = {grade: CURRICULUM_FILES.get(grade) for grade in GRADE_SUBJECTS}
+OFFICIAL_BOOKS_URL = "https://studentbooks.moe.gov.eg/Books"
+ACADEMIC_YEAR = "2026-2027"
 
 KIND_TXT = {
     "mcq": "كل الأسئلة اختيار من متعدد (type = mcq).",
@@ -228,6 +233,8 @@ class ChatReq(BaseModel):
 
 class ExamReq(BaseModel):
     grade: str
+    subject: str = Field(default="اللغة العربية", max_length=100)
+    term: str = Field(default="الترم الأول", max_length=30)
     topic: str = Field(default="", max_length=200)
     count: int = Field(ge=1, le=MAX_EXAM_QUESTIONS)
     kind: str = Field(default="mcq", max_length=10)
@@ -244,7 +251,13 @@ def health():
 
 @app.get("/catalog")
 def catalog():
-    return {"grades": list(CATALOG.keys())}
+    return {
+        "academic_year": ACADEMIC_YEAR,
+        "grades": [{"name": grade, "subjects": subjects} for grade, subjects in GRADE_SUBJECTS.items()],
+        "official_books_url": OFFICIAL_BOOKS_URL,
+        "curriculum_status": "catalog_only",
+        "notice": "قائمة الصفوف والمواد مبدئية. لم يتم بعد فهرسة الكتب الرسمية؛ لذلك لا تُعد الأسئلة المولدة موثقة من كتاب الوزارة.",
+    }
 
 
 # ============================================================
@@ -531,6 +544,8 @@ def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
 
 def make_batch(
     grade: str,
+    subject: str,
+    term: str,
     topic: str,
     kind: str,
     amount: int,
@@ -538,14 +553,14 @@ def make_batch(
 ) -> list[dict[str, Any]]:
     topic_line = "الموضوع: " + topic if topic else "غطِّ موضوعات متنوعة."
     if context:
-        source_text = "اعتمد على النص التالي من المنهج فقط:\n" + context
+        source_text = "اعتمد على النص التالي من المنهج فقط:\\n" + context
     else:
         source_text = (
-            "التزم بمستوى منهج اللغة العربية لهذه المرحلة "
-            "وبأسلوب امتحانات الثانوية."
+            "لا يوجد نص كتاب مفهرس لهذه المادة والصف حتى الآن. أنشئ أسئلة تدريب عامة "
+            "مناسبة للمستوى، ولا تدّعِ أنها مقتبسة من كتاب الوزارة أو مطابقة حرفيًا للمنهج."
         )
 
-    prompt = f"""اكتب {amount} أسئلة امتحان في اللغة العربية لطلاب {grade}.
+    prompt = f"""اكتب {amount} أسئلة امتحان في مادة {subject} لطلاب {grade}، للفصل الدراسي {term}.
 {topic_line}
 {source_text}
 {KIND_TXT[kind]}
@@ -553,7 +568,7 @@ def make_batch(
 {{"questions":[{{"type":"mcq","q":"نص السؤال","choices":["أ","ب","ج","د"],"answer":0}}]}}
 - mcq: أربعة اختيارات، وanswer رقم الإجابة الصحيحة من 0 إلى 3.
 - tf: choices دائمًا ["صح","غلط"]، وanswer = 0 للصح أو 1 للغلط.
-- بمستوى امتحانات الثانوية العامة، وكل سؤال له إجابة واحدة واضحة وصحيحة.
+- بمستوى الصف المحدد، وكل سؤال له إجابة واحدة واضحة وصحيحة.
 - لا تكرر السؤال بصياغة مختلفة.
 - لا تضف شرحًا أو نصًا خارج JSON.
 - نص عادي بدون رموز تنسيق."""
@@ -620,7 +635,7 @@ def set_job_status(job_id: str, status: str) -> None:
             job["updated_at"] = time.time()
 
 
-def run_job(job_id: str, grade: str, topic: str, count: int, kind: str) -> None:
+def run_job(job_id: str, grade: str, subject: str, term: str, topic: str, count: int, kind: str) -> None:
     seen: set[str] = set()
     failures = 0
     max_attempts = 5
@@ -628,9 +643,7 @@ def run_job(job_id: str, grade: str, topic: str, count: int, kind: str) -> None:
     try:
         chunks = load_chunks(CATALOG.get(grade))
         if not chunks:
-            logger.error("No usable curriculum text for grade=%s", grade)
-            set_job_status(job_id, "error")
-            return
+            logger.info("No indexed curriculum yet for grade=%s subject=%s; using clearly-labeled general practice", grade, subject)
 
         while failures < max_attempts:
             with JOBS_LOCK:
@@ -648,6 +661,8 @@ def run_job(job_id: str, grade: str, topic: str, count: int, kind: str) -> None:
             try:
                 batch = make_batch(
                     grade,
+                    subject,
+                    term,
                     topic,
                     kind,
                     batch_size,
@@ -734,12 +749,16 @@ def exam_future_finished(job_id: str, future) -> None:
 def exam_start(req: ExamReq, request: Request):
     enforce_rate_limit(request, "exam")
 
-    if req.grade not in CATALOG:
-        available = "، ".join(CATALOG) or "لا توجد مناهج مرفوعة"
+    if req.grade not in GRADE_SUBJECTS:
+        available = "، ".join(GRADE_SUBJECTS) or "لا توجد صفوف متاحة"
         raise HTTPException(
             status_code=400,
             detail=f"الصف غير متاح. الصفوف الموجودة حاليًا: {available}.",
         )
+    if req.subject not in GRADE_SUBJECTS[req.grade]:
+        raise HTTPException(status_code=400, detail="المادة غير متاحة لهذا الصف.")
+    if req.term not in ("الترم الأول", "الترم الثاني"):
+        raise HTTPException(status_code=400, detail="الفصل الدراسي غير صحيح.")
     if req.kind not in KIND_TXT:
         raise HTTPException(status_code=400, detail="نوع الأسئلة غير معروف.")
 
@@ -786,6 +805,8 @@ def exam_start(req: ExamReq, request: Request):
             run_job,
             job_id,
             req.grade,
+            req.subject,
+            req.term,
             topic,
             req.count,
             req.kind,

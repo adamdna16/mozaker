@@ -15,11 +15,13 @@
 <p>أنشئ حصة خاصة بك. اتكلم مع مدرس مُذاكِر، أنهِ سؤالك بزر واضح، وسيبدأ المدرس في الإجابة. لا توجد مكالمات أو اتصالات بين الطلاب.</p>
 <label>اسم العرض<input id="name" maxlength="30" placeholder="اسم العرض"></label>
 <label>الصف الدراسي<select id="grade"><option value="">اختار الصف الدراسي</option></select></label>
+<label>المادة<select id="subject"><option value="اللغة العربية">اللغة العربية</option></select></label>
+<label>الفصل الدراسي<select id="term"><option>الترم الأول</option><option>الترم الثاني</option></select></label>
 <div class="actions"><button id="create">ابدأ حصة جديدة</button><div class="join"><input id="code" maxlength="6" placeholder="كود الحصة" aria-label="كود الحصة"><button id="join">دخول</button></div></div>
 <p id="entryStatus" class="status" role="status"></p>
 </section>
 <section id="classroom" hidden>
-<div class="roomtop panel"><div><span class="eyebrow">حصتك الخاصة</span><h2>كود الحصة: <b id="roomCode"></b></h2><small id="roomGrade"></small></div><button id="copyCode" class="secondary">نسخ الكود</button></div>
+<div class="roomtop panel"><div><span class="eyebrow">حصتك الخاصة</span><h2>كود الحصة: <b id="roomCode"></b></h2><small id="roomGrade"></small><small id="roomSubject"></small></div><button id="copyCode" class="secondary">نسخ الكود</button></div>
 <div class="layout">
 <section class="panel boardpanel">
 <div class="panelhead"><div><h2>سبورة الشرح</h2><small>ارسم أو اكتب على السبورة أثناء المذاكرة.</small></div><div class="tools"><input id="penColor" type="color" value="#244a9b" aria-label="لون القلم"><button id="clearBoard" class="secondary">مسح السبورة</button></div></div>
@@ -29,12 +31,13 @@
 <section class="panel teacher">
 <div class="teachericon">م</div><div><b>مدرس مُذاكِر AI</b><small id="teacherState">جاهز يسمع سؤالك لما تضغط ابدأ التسجيل.</small></div>
 <div id="teacherAnswer" class="answer" aria-live="polite">أهلًا بك! ابدأ بسؤالك، وبعد ما تخلص اضغط «انتهيت» عشان أجاوبك.</div>
-<div class="voice-controls"><button id="startVoice" type="button">🎙️ ابدأ التسجيل</button><button id="finishVoice" type="button" class="secondary" disabled>انتهيت</button></div>
-<div id="transcript" class="transcript" aria-live="polite">الكلام اللي هيتعرف عليه المتصفح هيظهر هنا.</div>
+<div class="voice-controls"><button id="startLive" type="button">🎧 ابدأ Gemini Live</button><span class="experimental-badge">تجريبي</span><button id="stopLive" type="button" class="secondary" disabled>إنهاء الجلسة</button></div>
+<div id="transcript" class="transcript" aria-live="polite">بعد بدء Gemini Live ستظهر تفريغات الكلام هنا.</div>
+<p id="liveSources" class="privacy-note"></p>
 <form id="askForm"><input id="question" maxlength="1500" placeholder="أو اكتب سؤالك هنا..." required><button>إرسال</button></form>
 <button id="speak" class="secondary full" type="button">🔊 إعادة قراءة الإجابة</button>
 <button id="stopTeacher" class="secondary full" type="button">إيقاف الصوت</button>
-<p class="privacy-note">الميكروفون يعمل فقط بعد ضغطك على «ابدأ التسجيل»، ويتوقف عند «انتهيت». تحويل الصوت إلى نص يعتمد على دعم المتصفح.</p>
+<p class="privacy-note">Gemini Live يستخدم بثًا صوتيًا مباشرًا ثنائي الاتجاه. الميكروفون لا يعمل إلا بعد ضغطك على زر البدء، ويمكنك إيقاف الجلسة في أي وقت. استخدمه في مكان خاص وبموافقة من حولك.</p>
 </section>
 </aside>
 </div>

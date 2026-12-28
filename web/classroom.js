@@ -3,8 +3,27 @@ let room = null, grade = null, name = null, ws = null, lastAnswer = "";
 let recognition = null, listening = false, finishing = false, recognizedText = "";
 const canvas = $("board");
 let ctx = canvas.getContext("2d"), drawing = false, lastPoint = null;
-const grades = ["الصف الأول الابتدائي","الصف الثاني الابتدائي","الصف الثالث الابتدائي","الصف الرابع الابتدائي","الصف الخامس الابتدائي","الصف السادس الابتدائي","الصف الأول الإعدادي","الصف الثاني الإعدادي","الصف الثالث الإعدادي","الصف الأول الثانوي","الصف الثاني الثانوي","الصف الثالث الثانوي"];
-grades.forEach(g => { const o=document.createElement("option"); o.value=g; o.textContent=g; $("grade").append(o); });
+let catalog = [];
+async function loadClassroomCatalog() {
+  try {
+    const response = await fetch("/catalog");
+    if (!response.ok) throw new Error("catalog");
+    const data = await response.json();
+    catalog = data.grades || [];
+    $("grade").replaceChildren(new Option("اختار الصف الدراسي", ""));
+    catalog.forEach(item => $("grade").add(new Option(item.name, item.name)));
+    updateClassroomSubjects();
+  } catch {
+    status("entryStatus", "تعذر تحميل الصفوف والمواد. حدّث الصفحة وحاول مجددًا.");
+  }
+}
+function updateClassroomSubjects() {
+  const item = catalog.find(x => x.name === $("grade").value);
+  $("subject").replaceChildren();
+  (item?.subjects || ["اللغة العربية"]).forEach(subject => $("subject").add(new Option(subject, subject)));
+}
+$("grade").addEventListener("change", updateClassroomSubjects);
+loadClassroomCatalog();
 function status(id, message) { $(id).textContent = message; }
 async function api(path, data) {
   const response = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
@@ -14,11 +33,13 @@ async function api(path, data) {
 }
 function profile() {
   name=$("name").value.trim(); grade=$("grade").value;
-  if (!name || !grade) throw new Error("اكتب اسم العرض واختار الصف الدراسي.");
-  return {name, grade};
+  const subject=$("subject").value, term=$("term").value;
+  if (!name || !grade || !subject) throw new Error("اكتب اسم العرض واختار الصف والمادة.");
+  return {name, grade, subject, term};
 }
 async function enter(code) {
   room=code; $("roomCode").textContent=code; $("roomGrade").textContent=grade;
+  $("roomSubject").textContent="المادة: "+$("subject").value+" · "+$("term").value;
   $("entry").hidden=true; $("classroom").hidden=false; fitCanvas(); connect();
 }
 $("create").onclick=async()=>{try{const d=await api("/classroom/create",profile());await enter(d.code);}catch(e){status("entryStatus",e.message);}};
@@ -81,62 +102,208 @@ $("clearBoard").onclick=()=>{clearLocal();if(ws?.readyState===1)ws.send(JSON.str
 $("copyCode").onclick=async()=>{try{await navigator.clipboard.writeText(room);status("roomStatus","تم نسخ كود الحصة.");}catch{status("roomStatus","كود الحصة: "+room);}};
 window.addEventListener("resize",()=>{if(!$("classroom").hidden)fitCanvas();});
 
-async function askTeacher(question) {
-  const clean=question.trim(); if(!clean)return;
-  $("teacherAnswer").textContent="المدرس بيجهز الشرح...";
-  $("teacherState").textContent="جاري التفكير في سؤالك...";
-  try {
-    const data=await api("/classroom/teacher",{code:room,message:clean});
-    lastAnswer=data.answer; $("teacherAnswer").textContent=lastAnswer;
-    $("teacherState").textContent="المدرس خلص الإجابة. تقدر تسأله سؤالًا جديدًا.";
-    speakAnswer();
-  } catch(error) {
-    $("teacherAnswer").textContent=error.message;
-    $("teacherState").textContent="حصلت مشكلة. جرّب مرة تانية.";
+let liveSocket = null, liveStream = null, liveContext = null, liveProcessor = null, liveGain = null;
+let livePlaying = [], livePlayAt = 0, liveActive = false;
+
+function encodePcm16(floatData, inputRate, targetRate = 16000) {
+  const ratio = inputRate / targetRate;
+  const outLength = Math.floor(floatData.length / ratio);
+  const buffer = new ArrayBuffer(outLength * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < outLength; i++) {
+    const position = i * ratio;
+    const left = Math.floor(position);
+    const fraction = position - left;
+    const a = floatData[left] || 0;
+    const b = floatData[Math.min(left + 1, floatData.length - 1)] || a;
+    const sample = Math.max(-1, Math.min(1, a + (b - a) * fraction));
+    view.setInt16(i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+  return buffer;
+}
+function bytesToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+function stopLivePlayback() {
+  livePlaying.forEach(source => { try { source.stop(); } catch {} });
+  livePlaying = [];
+  livePlayAt = liveContext ? liveContext.currentTime : 0;
+}
+function playLiveAudio(encoded) {
+  if (!liveContext) return;
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const samples = new Int16Array(bytes.buffer);
+  if (!samples.length) return;
+  const audio = liveContext.createBuffer(1, samples.length, 24000);
+  const channel = audio.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+  const source = liveContext.createBufferSource();
+  source.buffer = audio;
+  source.connect(liveContext.destination);
+  const startAt = Math.max(liveContext.currentTime + 0.025, livePlayAt);
+  source.start(startAt);
+  livePlayAt = startAt + audio.duration;
+  livePlaying.push(source);
+  source.onended = () => { livePlaying = livePlaying.filter(item => item !== source); };
+}
+function appendTranscript(speaker, text) {
+  const line = (speaker === "teacher" ? "المدرس: " : "أنت: ") + text;
+  const box = $("transcript");
+  box.textContent = (box.textContent && !box.textContent.includes("ستظهر تفريغات") ? box.textContent + "\\n" : "") + line;
+  box.scrollTop = box.scrollHeight;
+  if (speaker === "teacher") {
+    lastAnswer = text;
+    $("teacherAnswer").textContent = text;
   }
 }
-$("askForm").onsubmit=e=>{e.preventDefault();const q=$("question").value.trim();if(q){$("question").value="";askTeacher(q);}};
-function speakAnswer() {
-  if(!lastAnswer)return;
-  if(!("speechSynthesis" in window)){status("roomStatus","المتصفح لا يدعم القراءة الصوتية.");return;}
-  speechSynthesis.cancel(); const utterance=new SpeechSynthesisUtterance(lastAnswer);
-  utterance.lang="ar-EG"; utterance.rate=0.96; speechSynthesis.speak(utterance);
+async function startLive() {
+  if (liveActive) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    status("roomStatus", "المتصفح يحتاج اتصال HTTPS أو localhost للسماح بالميكروفون.");
+    return;
+  }
+  try {
+    $("startLive").disabled = true;
+    status("roomStatus", "بنطلب إذن الميكروفون...");
+    liveStream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+    liveContext = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 16000});
+    await liveContext.resume();
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    liveSocket = new WebSocket(`${scheme}://${location.host}/classroom/live/${room}?name=${encodeURIComponent(name)}&grade=${encodeURIComponent(grade)}`);
+    liveSocket.onmessage = event => {
+      const data = JSON.parse(event.data);
+      if (data.type === "live_status") {
+        liveActive = true;
+        $("stopLive").disabled = false;
+        status("roomStatus", "Gemini Live متصل. اتكلم بشكل طبيعي، وتقدر تقاطع المدرس في أي وقت.");
+        const sources = data.sources || [];
+        $("liveSources").textContent = sources.length
+          ? "مصادر الشرح: " + sources.map(x => x.title + "، ص " + x.page).join(" · ")
+          : "الشرح الحالي عام؛ لا توجد صفحات كتاب مفهرسة لهذه المادة بعد.";
+      } else if (data.type === "live_audio") {
+        playLiveAudio(data.data);
+      } else if (data.type === "live_board_action") {
+        drawTeacherActions([data.action]);
+      } else if (data.type === "live_transcript") {
+        appendTranscript(data.speaker, data.text || "");
+      } else if (data.type === "live_interrupted") {
+        stopLivePlayback();
+        status("roomStatus", "المدرس وقف كلامه عشان يسمعك.");
+      } else if (data.type === "live_turn_complete") {
+        $("teacherState").textContent = "المدرس خلص الجزء ده. اتكلم أو اسأل في أي وقت.";
+      } else if (data.type === "live_error") {
+        status("roomStatus", data.message || "حصل خطأ في Gemini Live.");
+      }
+    };
+    liveSocket.onerror = () => status("roomStatus", "اتصال Gemini Live حصل فيه خطأ.");
+    liveSocket.onclose = () => {
+      if (liveActive) status("roomStatus", "جلسة Gemini Live اتقفلت.");
+      liveActive = false;
+      $("startLive").disabled = false;
+      $("stopLive").disabled = true;
+      if (liveStream || liveContext) stopLive();
+    };
+    await new Promise((resolve, reject) => {
+      liveSocket.addEventListener("open", resolve, {once:true});
+      liveSocket.addEventListener("error", () => reject(new Error("تعذر فتح اتصال Gemini Live.")), {once:true});
+    });
+    const source = liveContext.createMediaStreamSource(liveStream);
+    liveProcessor = liveContext.createScriptProcessor(2048, 1, 1);
+    liveGain = liveContext.createGain();
+    liveGain.gain.value = 0;
+    liveProcessor.onaudioprocess = event => {
+      if (!liveActive || liveSocket?.readyState !== WebSocket.OPEN) return;
+      const pcm = encodePcm16(event.inputBuffer.getChannelData(0), liveContext.sampleRate);
+      if (pcm.byteLength) liveSocket.send(JSON.stringify({type:"audio", data:bytesToBase64(pcm)}));
+    };
+    source.connect(liveProcessor);
+    liveProcessor.connect(liveGain);
+    liveGain.connect(liveContext.destination);
+    $("transcript").textContent = "";
+    $("teacherState").textContent = "جلسة صوتية مباشرة مفتوحة.";
+  } catch (error) {
+    status("roomStatus", error.message || "تعذر بدء Gemini Live.");
+    await stopLive();
+    $("startLive").disabled = false;
+  }
 }
-$("speak").onclick=speakAnswer;
-$("stopTeacher").onclick=()=>{if("speechSynthesis"in window)speechSynthesis.cancel();status("roomStatus","تم إيقاف صوت المدرس.");};
+async function stopLive() {
+  liveActive = false;
+  if (liveSocket?.readyState === WebSocket.OPEN) {
+    try { liveSocket.send(JSON.stringify({type:"stop"})); } catch {}
+    liveSocket.close();
+  }
+  liveSocket = null;
+  if (liveProcessor) { liveProcessor.disconnect(); liveProcessor.onaudioprocess = null; liveProcessor = null; }
+  if (liveGain) { liveGain.disconnect(); liveGain = null; }
+  if (liveStream) { liveStream.getTracks().forEach(track => track.stop()); liveStream = null; }
+  stopLivePlayback();
+  if (liveContext) { await liveContext.close().catch(() => {}); liveContext = null; }
+  $("startLive").disabled = false;
+  $("stopLive").disabled = true;
+  status("roomStatus", "تم إنهاء جلسة الصوت وإيقاف الميكروفون.");
+}
+$("startLive").onclick = startLive;
+$("stopLive").onclick = stopLive;
+window.addEventListener("beforeunload", () => {
+  if (liveStream) liveStream.getTracks().forEach(track => track.stop());
+  if (liveSocket) liveSocket.close();
+});
 
-function setupRecognition() {
-  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SpeechRecognition) throw new Error("التسجيل الصوتي غير مدعوم في المتصفح ده. جرّب Chrome أو اكتب سؤالك.");
-  recognition=new SpeechRecognition(); recognition.lang="ar-EG"; recognition.continuous=true; recognition.interimResults=true;
-  recognition.onresult=event=>{
-    let interim="";
-    for(let i=event.resultIndex;i<event.results.length;i++){
-      const text=event.results[i][0].transcript;
-      if(event.results[i].isFinal) recognizedText+=text+" ";
-      else interim+=text;
-    }
-    $("transcript").textContent=(recognizedText+" "+interim).trim()||"جاري الاستماع...";
-  };
-  recognition.onerror=event=>{status("roomStatus","مشكلة في التعرف على الصوت: "+event.error);};
-  recognition.onend=()=>{
-    listening=false; $("startVoice").disabled=false; $("finishVoice").disabled=true;
-    if(finishing){finishing=false;const question=recognizedText.trim();recognizedText="";if(question)askTeacher(question);else status("roomStatus","ما التقطتش كلام واضح. جرّب تاني أو اكتب سؤالك.");}
-    else $("teacherState").textContent="التسجيل متوقف.";
-  };
+async function askTeacher(question) {
+  const clean = question.trim();
+  if (!clean) return;
+  if (liveActive && liveSocket?.readyState === WebSocket.OPEN) {
+    liveSocket.send(JSON.stringify({type:"text", text:clean}));
+    appendTranscript("student", clean);
+    $("question").value = "";
+    return;
+  }
+  $("teacherAnswer").textContent = "المدرس بيجهز الشرح...";
+  $("teacherState").textContent = "جاري التفكير في سؤالك...";
+  try {
+    const data = await api("/classroom/teacher", {code:room, message:clean});
+    lastAnswer = data.answer;
+    $("teacherAnswer").textContent = lastAnswer;
+    $("teacherState").textContent = "المدرس خلص الإجابة. تقدر تسأله سؤالًا جديدًا.";
+    speakAnswer();
+  } catch(error) {
+    $("teacherAnswer").textContent = error.message;
+    $("teacherState").textContent = "حصلت مشكلة. جرّب مرة تانية.";
+  }
 }
-$("startVoice").onclick=()=>{
-  try{
-    if(listening)return;
-    if(!recognition)setupRecognition();
-    if("speechSynthesis"in window)speechSynthesis.cancel();
-    recognizedText=""; finishing=false; $("transcript").textContent="أنا بسمعك دلوقتي...";
-    recognition.start(); listening=true; $("startVoice").disabled=true; $("finishVoice").disabled=false;
-    $("teacherState").textContent="بتكلم دلوقتي... اضغط انتهيت لما تخلص.";
-  }catch(error){status("roomStatus",error.message);}
+$("askForm").onsubmit = event => {
+  event.preventDefault();
+  const question = $("question").value.trim();
+  if (question) {
+    if (!(liveActive && liveSocket?.readyState === WebSocket.OPEN)) $("question").value = "";
+    askTeacher(question);
+  }
 };
-$("finishVoice").onclick=()=>{
-  if(!listening||!recognition)return;
-  finishing=true; $("teacherState").textContent="بجهز سؤالك للمدرس...";
-  recognition.stop();
+function speakAnswer() {
+  if (!lastAnswer) return;
+  if (!("speechSynthesis" in window)) {
+    status("roomStatus", "المتصفح لا يدعم القراءة الصوتية.");
+    return;
+  }
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(lastAnswer);
+  utterance.lang = "ar-EG";
+  utterance.rate = 0.96;
+  speechSynthesis.speak(utterance);
+}
+$("speak").onclick = speakAnswer;
+$("stopTeacher").onclick = () => {
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  stopLivePlayback();
+  status("roomStatus", "تم إيقاف صوت المدرس.");
 };

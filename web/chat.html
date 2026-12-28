@@ -31,13 +31,14 @@
         </div>
     </aside>
 
-    <main class="main">
+    <main class="main" id="chatApp">
         <header class="top">
             <button class="menu" id="menuBtn" type="button" aria-label="السجل">☰</button>
             <span class="dot" id="dot"></span><span id="st">بيتأكد من السيرفر...</span>
             <a class="examtop" href="exam.html">📝 اعمل امتحان</a>
         </header>
-        <div class="msgs" id="msgs" aria-live="polite"></div>
+        <section class="messages-viewport" id="messagesViewport" aria-label="المحادثة"><div class="msgs" id="msgs" aria-live="polite"></div></section>
+        <button class="jump-bottom" id="jumpBottom" type="button" aria-label="انزل لآخر المحادثة" title="آخر رسالة">↓</button>
 
         <form class="composer" id="form">
             <div class="att" id="att" hidden>
