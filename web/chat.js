@@ -199,7 +199,8 @@ function removeChat(c) {
     saveAll();
     if (cur === c) {
         cur = null;
-        if (chats.length) openChat(ordered()[0]); else newChat();
+        // ابدأ دائمًا بمحادثة جديدة عند فتح الصفحة، مع الاحتفاظ بالمحادثات السابقة في السجل.
+newChat();
     } else {
         renderList();
     }
@@ -264,15 +265,22 @@ async function ask(chat, state) {
             if (done) break;
             state.full += dec.decode(value, { stream: true });
         }
+        state.full += dec.decode(); // Flush any remaining UTF-8 bytes.
         if (!state.full.trim()) throw new Error("empty");
+        const errorMarker = "\n\n[MOZAKER_ERROR]";
+        const errorAt = state.full.indexOf(errorMarker);
+        if (errorAt !== -1) {
+            failed = true;
+            state.full = (state.full.slice(0, errorAt) + state.full.slice(errorAt + errorMarker.length)).trim();
+        }
     } catch (e) {
-        failed = !state.full.trim();
+        failed = true;
     } finally {
         clearTimeout(t);
         while (!failed && state.text.length < state.full.length) await sleep(20);
         clearInterval(typer);
         if (failed) {
-            chat.msgs.push({ role: "assistant", content: "حصل خطأ في الاتصال بالسيرفر. جرّب تاني بعد شوية.", err: true });
+            chat.msgs.push({ role: "assistant", content: state.full || "حصل خطأ في الاتصال بالسيرفر. جرّب تاني بعد شوية.", err: true });
         } else {
             chat.msgs.push({ role: "assistant", content: state.full });
         }

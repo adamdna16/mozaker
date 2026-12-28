@@ -1,10 +1,14 @@
+"""Simple Gemini terminal chat for development smoke tests."""
 import os
+import sys
+from pathlib import Path
+
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+BASE = Path(__file__).resolve().parent
+load_dotenv(BASE / ".env")
 
 SYSTEM_PROMPT = """
 أنت Mothaker، مساعد مذاكرة لتلاميذ المرحلة الابتدائية.
@@ -25,17 +29,36 @@ SYSTEM_PROMPT = """
 - ركّز على المذاكرة. إذا سُئلت عن شيء غير مناسب للأطفال أو خطير، اعتذر بلطف واقترح سؤالًا عن المذاكرة.
 """
 
-chat = client.chats.create(
-    model="gemini-3.5-flash-lite",
-    config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
-)
 
-print("أنا Mothaker. اسألني أي حاجة (اكتب: خروج عشان تقفل)")
+def main() -> int:
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        print("GEMINI_API_KEY is missing. Add it to .env first.", file=sys.stderr)
+        return 1
 
-while True:
-    msg = input("انت: ")
-    if msg.strip() == "خروج":
-        break
-    r = chat.send_message(msg)
-    print("Mothaker:", r.text)
-    print("tokens:", r.usage_metadata)
+    client = genai.Client(api_key=api_key)
+    chat = client.chats.create(
+        model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
+    )
+    print("أنا مُذاكِر. اكتب «خروج» لإنهاء المحادثة.")
+    while True:
+        try:
+            message = input("أنت: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if message.casefold() in {"خروج", "exit", "quit"}:
+            break
+        if not message:
+            continue
+        try:
+            response = chat.send_message(message)
+            print("مُذاكِر:", response.text or "لم يصل رد نصي. حاول مرة أخرى.")
+        except Exception as exc:
+            print(f"تعذر الحصول على رد: {exc}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

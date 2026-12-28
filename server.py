@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
+from classroom import router as classroom_router
 
 
 # ============================================================
@@ -120,6 +121,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.include_router(classroom_router)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -167,10 +170,8 @@ def enforce_rate_limit(request: Request, bucket: str) -> None:
 # ============================================================
 
 SYSTEM_PROMPT = """
-أنت Mothaker، مساعد مذاكرة لطلاب الثانوية العامة في مصر.
-اسمك Mothaker، وتم تطويرك بواسطة شركة Adam².
-إذا سُئلت عن اسمك أو من صنعك، قل: اسمي Mothaker، من تطوير Adam².
-لا تذكر أبدًا أي نموذج أو شركة أخرى غير Adam².
+أنت مُذاكِر، مساعد مذاكرة للطلاب في مصر بمختلف المراحل الدراسية.
+إذا سُئلت عن هويتك، قل: أنا مُذاكِر، من تطوير مشروع Adam²، وأستخدم Gemini من Google للمساعدة في الإجابة.
 
 أسلوب الإجابة:
 - جاوب بالعربية الفصحى المبسطة.
@@ -195,10 +196,18 @@ OCR_PROMPT = (
     "إذا لم يكن فيها نص واضح اكتب كلمة واحدة فقط: لا_يوجد"
 )
 
+# اعرض فقط ملفات المناهج الموجودة فعليًا داخل المستودع.
+# أسماء الصفوف هنا مطابقة لرموز الملفات المتاحة، ولا نفترض وجود صفوف غير مرفوعة.
+CURRICULUM_DIR = os.path.join(BASE, "data", "data", "texts")
+CURRICULUM_FILES = {
+    "الصف الأول": "arabic_g1.txt",
+    "الصف الثالث": "arabic_g3.txt",
+    "الصف الرابع": "arabic_g4.txt",
+}
 CATALOG = {
-    "الصف الأول الثانوي": "arabic_s1.txt",
-    "الصف الثاني الثانوي": "arabic_s2.txt",
-    "الصف الثالث الثانوي": "arabic_s3.txt",
+    grade: filename
+    for grade, filename in CURRICULUM_FILES.items()
+    if os.path.isfile(os.path.join(CURRICULUM_DIR, filename))
 }
 
 KIND_TXT = {
@@ -306,7 +315,7 @@ def chat_stream(req: ChatReq, request: Request):
         except Exception:
             logger.exception("Chat generation failed")
             # Keep the existing plain-text streaming contract.
-            yield "\nحدث خطأ أثناء إنشاء الرد. حاول مرة أخرى."
+            yield "\n\n[MOZAKER_ERROR]حدث خطأ أثناء إنشاء الرد. حاول مرة أخرى."
         finally:
             usage = getattr(last_chunk, "usage_metadata", None)
             if usage:
@@ -498,7 +507,7 @@ def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
 
     if question_type == "tf":
         choices = ["صح", "غلط"]
-        if isinstance(answer_raw, bool) or answer_raw not in (0, 1):
+        if isinstance(answer_raw, bool) or not isinstance(answer_raw, int) or answer_raw not in (0, 1):
             return None
         answer = int(answer_raw)
     else:
@@ -618,6 +627,11 @@ def run_job(job_id: str, grade: str, topic: str, count: int, kind: str) -> None:
 
     try:
         chunks = load_chunks(CATALOG.get(grade))
+        if not chunks:
+            logger.error("No usable curriculum text for grade=%s", grade)
+            set_job_status(job_id, "error")
+            return
+
         while failures < max_attempts:
             with JOBS_LOCK:
                 job = JOBS.get(job_id)
@@ -721,7 +735,11 @@ def exam_start(req: ExamReq, request: Request):
     enforce_rate_limit(request, "exam")
 
     if req.grade not in CATALOG:
-        raise HTTPException(status_code=400, detail="الصف ده مش موجود.")
+        available = "، ".join(CATALOG) or "لا توجد مناهج مرفوعة"
+        raise HTTPException(
+            status_code=400,
+            detail=f"الصف غير متاح. الصفوف الموجودة حاليًا: {available}.",
+        )
     if req.kind not in KIND_TXT:
         raise HTTPException(status_code=400, detail="نوع الأسئلة غير معروف.")
 

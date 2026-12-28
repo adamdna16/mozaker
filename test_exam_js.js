@@ -1,5 +1,6 @@
 const fs = require("fs"), vm = require("vm");
-const src = fs.readFileSync("/home/claude/mozaker-main/web/exam.js", "utf8");
+const path = require("path");
+const src = fs.readFileSync(path.join(__dirname, "web", "exam.js"), "utf8");
 
 function makeEnv(fetchImpl) {
   const els = {};

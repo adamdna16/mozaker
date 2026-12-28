@@ -1,4 +1,15 @@
-venv/
 .env
+.env.*
+!.env.example
+venv/
+.venv/
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.DS_Store
+Thumbs.db
+store_name.txt
+data/*.pdf
