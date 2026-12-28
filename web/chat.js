@@ -373,5 +373,6 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); 
 listEl.addEventListener("scroll", closePop);
 addEventListener("resize", closePop);
 
-if (chats.length) openChat(ordered()[0]); else newChat();
+// ابدأ بمحادثة جديدة عند فتح الصفحة، مع الاحتفاظ بالمحادثات السابقة في السجل.
+newChat();
 health();
