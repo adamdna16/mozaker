@@ -11,3 +11,5 @@ __pycache__/
 htmlcov/
 .DS_Store
 Thumbs.db
+store_name.txt
+data/*.pdf
