@@ -4,9 +4,7 @@ os.environ.pop("GEMINI_API_KEY", None)
 import server
 from fastapi.testclient import TestClient
 
-PNG = b"\x89PNG\r
-\x1a
-" + b"0" * 32
+PNG = bytes([137, 80, 78, 71, 13, 10, 26, 10]) + b"0" * 32
 results = []
 def check(name, cond):
     results.append((name, cond)); print(("PASS" if cond else "FAIL"), name)
