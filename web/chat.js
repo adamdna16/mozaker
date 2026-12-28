@@ -264,6 +264,7 @@ async function ask(chat, state) {
             if (done) break;
             state.full += dec.decode(value, { stream: true });
         }
+        state.full += dec.decode(); // Flush any remaining UTF-8 bytes.
         if (!state.full.trim()) throw new Error("empty");
         const errorMarker = "\n\n[MOZAKER_ERROR]";
         const errorAt = state.full.indexOf(errorMarker);
