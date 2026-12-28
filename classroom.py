@@ -81,6 +81,13 @@ async def teacher_reply(payload: dict):
     if not key:
         raise HTTPException(503, "مفتاح Gemini غير مضبوط على السيرفر.")
     grade = room["grade"]
+    # Keep free-tier usage predictable: at most five teacher turns per room per minute.
+    now = time.monotonic()
+    calls = room.setdefault("teacher_calls", [])
+    room["teacher_calls"] = [stamp for stamp in calls if now - stamp < 60]
+    if len(room["teacher_calls"]) >= 5:
+        raise HTTPException(429, "وصلت للحد المؤقت للأسئلة. استنى دقيقة وجرب تاني.")
+    room["teacher_calls"].append(now)
     try:
         client = genai.Client(api_key=key)
         response = client.models.generate_content(
