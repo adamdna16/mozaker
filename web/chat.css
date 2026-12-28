@@ -531,3 +531,53 @@ textarea { color: #202923 !important; }
 .pop { background: #fff; border-color: #e1e6e1; box-shadow: 0 5px 18px #0001; }
 .pop button { color: #344139; }
 @media(max-width:800px) { .side { box-shadow: 8px 0 24px #0001; } }
+
+
+/* Fix long-chat scrolling and keep the composer reachable */
+html, body {
+    min-height: 0;
+}
+body.app {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+}
+.main {
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+}
+.msgs {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: auto;
+}
+.composer {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+.foot {
+    flex: 0 0 auto;
+}
+@media (max-width: 800px) {
+    body.app {
+        height: 100vh;
+        height: 100dvh;
+    }
+    .main {
+        width: 100%;
+        min-height: 0;
+    }
+    .msgs {
+        min-height: 0;
+        padding-bottom: 16px;
+    }
+    .composer {
+        padding-bottom: max(12px, env(safe-area-inset-bottom));
+    }
+}
