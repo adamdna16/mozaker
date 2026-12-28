@@ -658,3 +658,26 @@ body.app {
         max-height: 112px;
     }
 }
+
+
+/* Stable ChatGPT-like chat layout; preserve the existing theme palette */
+html, body { min-height:0; }
+body.app { height:100vh; height:100dvh; min-height:0; overflow:hidden; }
+body.app > .main { min-height:0; height:100%; overflow:hidden; display:flex; flex-direction:column; }
+.main > .top { flex:0 0 auto; position:relative; z-index:2; }
+.main > .msgs { flex:1 1 0; min-height:0; width:100%; max-width:900px; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; scroll-behavior:auto; }
+.main > .composer, .main > .foot { flex:0 0 auto; }
+.main > .composer { width:100%; max-width:900px; }
+.jump-bottom { display:none; position:absolute; z-index:5; inset-inline-end:24px; bottom:118px; width:38px; height:38px; border-radius:50%; border:1px solid var(--line); background:var(--panel); color:var(--papyrus); box-shadow:0 4px 16px #0002; font-size:23px; cursor:pointer; }
+.jump-bottom.show { display:grid; place-items:center; }
+@media(max-width:800px) {
+ html, body { width:100%; height:100%; overflow:hidden; }
+ body.app { display:block; position:fixed; inset:0; width:100%; height:100vh; height:100dvh; }
+ body.app > .main { width:100%; height:100%; height:100dvh; display:flex; }
+ .main > .top { min-height:62px; }
+ .main > .msgs { min-height:0; max-width:none; margin:0; padding:16px 12px 24px; touch-action:pan-y; }
+ .main > .composer { max-width:none; margin:0; padding:8px 10px 6px; background:var(--lapis); }
+ .main > .foot { margin:0; padding:0 10px max(8px, env(safe-area-inset-bottom)); background:var(--lapis); font-size:11px; line-height:1.4; }
+ .main > .composer textarea { max-height:112px; }
+ .jump-bottom { inset-inline-end:14px; bottom:125px; }
+}
