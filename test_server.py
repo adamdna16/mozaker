@@ -51,6 +51,5 @@ with TestClient(server.app) as c:
     check("full job -> done", s["status"] == "done" and s["done"] == 2)
     check("422 body uses 'detail' list", isinstance(c.post("/exam/start", json={"grade": "x", "count": 99}).json()["detail"], list))
 
-print("
-%d/%d passed" % (sum(1 for _, ok in results if ok), len(results)))
+print("\n%d/%d passed" % (sum(1 for _, ok in results if ok), len(results)))
 sys.exit(0 if all(ok for _, ok in results) else 1)
