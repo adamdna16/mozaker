@@ -96,39 +96,42 @@ async def run_live_session(websocket: WebSocket, room: dict) -> None:
                         break
 
             async def gemini_to_browser():
-                async for response in session.receive():
-                    server_content = getattr(response, "server_content", None)
-                    if server_content is None:
-                        continue
-                    if getattr(server_content, "interrupted", False):
-                        await websocket.send_json({"type": "live_interrupted"})
-                    input_transcription = getattr(server_content, "input_transcription", None)
-                    if input_transcription and getattr(input_transcription, "text", None):
-                        await websocket.send_json({
-                            "type": "live_transcript",
-                            "speaker": "student",
-                            "text": input_transcription.text,
-                        })
-                    output_transcription = getattr(server_content, "output_transcription", None)
-                    if output_transcription and getattr(output_transcription, "text", None):
-                        await websocket.send_json({
-                            "type": "live_transcript",
-                            "speaker": "teacher",
-                            "text": output_transcription.text,
-                        })
-                    model_turn = getattr(server_content, "model_turn", None)
-                    if model_turn:
-                        for part in (getattr(model_turn, "parts", None) or []):
-                            inline = getattr(part, "inline_data", None)
-                            data = getattr(inline, "data", None) if inline else None
-                            if data:
-                                if isinstance(data, str):
-                                    audio_b64 = data
-                                else:
-                                    audio_b64 = base64.b64encode(data).decode("ascii")
-                                await websocket.send_json({"type": "live_audio", "data": audio_b64})
-                    if getattr(server_content, "turn_complete", False):
-                        await websocket.send_json({"type": "live_turn_complete"})
+                # The SDK receive() iterator ends after each completed turn.
+                # Re-enter it so the same socket supports a continuous dialogue.
+                while True:
+                    async for response in session.receive():
+                        server_content = getattr(response, "server_content", None)
+                        if server_content is None:
+                            continue
+                        if getattr(server_content, "interrupted", False):
+                            await websocket.send_json({"type": "live_interrupted"})
+                        input_transcription = getattr(server_content, "input_transcription", None)
+                        if input_transcription and getattr(input_transcription, "text", None):
+                            await websocket.send_json({
+                                "type": "live_transcript",
+                                "speaker": "student",
+                                "text": input_transcription.text,
+                            })
+                        output_transcription = getattr(server_content, "output_transcription", None)
+                        if output_transcription and getattr(output_transcription, "text", None):
+                            await websocket.send_json({
+                                "type": "live_transcript",
+                                "speaker": "teacher",
+                                "text": output_transcription.text,
+                            })
+                        model_turn = getattr(server_content, "model_turn", None)
+                        if model_turn:
+                            for part in (getattr(model_turn, "parts", None) or []):
+                                inline = getattr(part, "inline_data", None)
+                                data = getattr(inline, "data", None) if inline else None
+                                if data:
+                                    if isinstance(data, str):
+                                        audio_b64 = data
+                                    else:
+                                        audio_b64 = base64.b64encode(data).decode("ascii")
+                                    await websocket.send_json({"type": "live_audio", "data": audio_b64})
+                        if getattr(server_content, "turn_complete", False):
+                            await websocket.send_json({"type": "live_turn_complete"})
 
             import asyncio
             tasks = [
