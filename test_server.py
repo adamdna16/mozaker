@@ -4,7 +4,9 @@ os.environ.pop("GEMINI_API_KEY", None)
 import server
 from fastapi.testclient import TestClient
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+PNG = b"\x89PNG\r
+\x1a
+" + b"0" * 32
 results = []
 def check(name, cond):
     results.append((name, cond)); print(("PASS" if cond else "FAIL"), name)
@@ -18,7 +20,8 @@ with TestClient(server.app) as c:
     check("ocr non-image -> 415", r.status_code == 415)
     r = c.post("/chat_stream", json={"message": "hi"})
     check("chat without key -> 503", r.status_code == 503)
-    grade = next(iter(server.CATALOG))\n    r = c.post("/exam/start", json={"grade": grade, "count": 3, "kind": "mcq"})
+    grade = next(iter(server.CATALOG))
+    r = c.post("/exam/start", json={"grade": grade, "count": 3, "kind": "mcq"})
     check("exam start without key -> 503 with detail", r.status_code == 503 and "detail" in r.json())
 
 os.environ["GEMINI_API_KEY"] = "dummy"
@@ -34,7 +37,8 @@ class H(logging.Handler):
     def emit(self, rec): H.msgs.append(rec.getMessage())
 server.logger.addHandler(H())
 with TestClient(server.app) as c:
-    grade = next(iter(server.CATALOG))\n    jid = c.post("/exam/start", json={"grade": grade, "count": 3, "kind": "mcq"}).json()["id"]
+    grade = next(iter(server.CATALOG))
+    jid = c.post("/exam/start", json={"grade": grade, "count": 3, "kind": "mcq"}).json()["id"]
     for _ in range(50):
         s = c.get(f"/exam/{jid}").json()
         if s["status"] != "running": break
@@ -49,5 +53,6 @@ with TestClient(server.app) as c:
     check("full job -> done", s["status"] == "done" and s["done"] == 2)
     check("422 body uses 'detail' list", isinstance(c.post("/exam/start", json={"grade": "x", "count": 99}).json()["detail"], list))
 
-print("\n%d/%d passed" % (sum(1 for _, ok in results if ok), len(results)))
+print("
+%d/%d passed" % (sum(1 for _, ok in results if ok), len(results)))
 sys.exit(0 if all(ok for _, ok in results) else 1)
