@@ -468,7 +468,7 @@ body.home{min-height:100vh;background:radial-gradient(ellipse at 78% 8%,rgba(77,
 
 
 /* Simple, consistent site styling */
-:root {
+:root[data-theme="green"] {
   --lapis: #f5f6f4;
   --panel: #ffffff;
   --gold: #28785f;
