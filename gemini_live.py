@@ -48,7 +48,7 @@ async def run_live_session(websocket: WebSocket, room: dict) -> None:
         await websocket.close(code=1011, reason="GEMINI_API_KEY is not configured")
         return
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
     model = os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live")
     chunks = retrieve_context(
         room["grade"], room["subject"], room["term"],
