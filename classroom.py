@@ -59,7 +59,7 @@ def join_room(req: JoinRequest):
     return {"code": req.code.upper(), "grade": room["grade"]}
 
 @router.post("/classroom/teacher")
-def teacher_reply(payload: dict):
+async def teacher_reply(payload: dict):
     code = str(payload.get("code", "")).upper()
     room = get_room(code)
     question = str(payload.get("message", "")).strip()[:1500]
@@ -85,6 +85,7 @@ def teacher_reply(payload: dict):
         answer = (response.text or "").strip()
         if not answer:
             raise ValueError("Empty Gemini response")
+        await broadcast(code, {"type": "teacher", "answer": answer, "grade": grade})
         return {"answer": answer, "grade": grade}
     except Exception as exc:
         raise HTTPException(502, "تعذر الحصول على رد المدرس الآن. حاول مرة أخرى.") from exc
@@ -135,6 +136,11 @@ async def classroom_socket(websocket: WebSocket, code: str):
                     })
             elif kind == "clear":
                 await broadcast(code, {"type": "clear", "name": name})
+            elif kind == "signal":
+                target = str(event.get("target", ""))[:30]
+                data = event.get("data")
+                if target and isinstance(data, dict):
+                    await broadcast(code, {"type": "signal", "from": name, "target": target, "data": data})
     except WebSocketDisconnect:
         pass
     finally:
