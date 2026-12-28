@@ -167,7 +167,7 @@ def enforce_rate_limit(request: Request, bucket: str) -> None:
 # ============================================================
 
 SYSTEM_PROMPT = """
-أنت Mothaker، مساعد مذاكرة لطلاب الثانوية العامة في مصر.
+أنت Mothaker، مساعد مذاكرة للطلاب في مصر بمختلف المراحل الدراسية.
 اسمك Mothaker، وتم تطويرك بواسطة شركة Adam².
 إذا سُئلت عن اسمك أو من صنعك، قل: اسمي Mothaker، من تطوير Adam².
 لا تذكر أبدًا أي نموذج أو شركة أخرى غير Adam².
@@ -314,7 +314,7 @@ def chat_stream(req: ChatReq, request: Request):
         except Exception:
             logger.exception("Chat generation failed")
             # Keep the existing plain-text streaming contract.
-            yield "\nحدث خطأ أثناء إنشاء الرد. حاول مرة أخرى."
+            yield "\n\n[MOZAKER_ERROR]حدث خطأ أثناء إنشاء الرد. حاول مرة أخرى."
         finally:
             usage = getattr(last_chunk, "usage_metadata", None)
             if usage:
@@ -506,7 +506,7 @@ def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
 
     if question_type == "tf":
         choices = ["صح", "غلط"]
-        if isinstance(answer_raw, bool) or answer_raw not in (0, 1):
+        if isinstance(answer_raw, bool) or not isinstance(answer_raw, int) or answer_raw not in (0, 1):
             return None
         answer = int(answer_raw)
     else:
