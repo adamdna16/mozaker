@@ -681,3 +681,25 @@ body.app > .main { min-height:0; height:100%; overflow:hidden; display:flex; fle
  .main > .composer textarea { max-height:112px; }
  .jump-bottom { inset-inline-end:14px; bottom:125px; }
 }
+
+
+/* Theme-aware chat surfaces: use the active theme variables */
+body.app { background:var(--lapis); color:var(--papyrus); }
+.side { background:var(--panel); border-color:var(--line); }
+.side .logo, .newbtn, .examtop, .sfoot a { color:var(--gold); }
+.newbtn { border-color:var(--gold); background:transparent; }
+.examlink { background:var(--gold); color:var(--on); }
+.item .t { color:var(--papyrus); }
+.item.on { background:color-mix(in srgb,var(--gold) 15%,transparent); border-color:var(--line); }
+.top { background:var(--panel); color:var(--mute); border-color:var(--line); }
+.main { background:var(--lapis); }
+.m.u { background:color-mix(in srgb,var(--faience) 22%,var(--panel)); color:var(--papyrus); border:1px solid var(--line); }
+.m.b { background:var(--panel); color:var(--papyrus); border-color:var(--line); }
+.composer, .main > .foot { background:var(--lapis); color:var(--mute); }
+.row2 { background:var(--panel); border-color:var(--line); }
+textarea { color:var(--papyrus)!important; }
+.attach { color:var(--gold); background:color-mix(in srgb,var(--papyrus) 7%,transparent); }
+.row2 .btn { background:var(--gold); color:var(--on); border-color:var(--gold); }
+.chip { background:var(--panel); color:var(--papyrus); border-color:var(--line); }
+.pop { background:var(--panel); border-color:var(--line); }
+.pop button { color:var(--papyrus); }
