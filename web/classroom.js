@@ -191,6 +191,8 @@ async function startLive() {
           : "الشرح الحالي عام؛ لا توجد صفحات كتاب مفهرسة لهذه المادة بعد.";
       } else if (data.type === "live_audio") {
         playLiveAudio(data.data);
+      } else if (data.type === "live_board_action") {
+        drawTeacherActions([data.action]);
       } else if (data.type === "live_transcript") {
         appendTranscript(data.speaker, data.text || "");
       } else if (data.type === "live_interrupted") {
