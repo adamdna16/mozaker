@@ -1,5 +1,4 @@
 """First-stage collaborative classroom rooms for Mozaker."""
-import asyncio
 import secrets
 import time
 from collections import defaultdict
@@ -56,7 +55,7 @@ def join_room(req: JoinRequest):
     if req.grade != room["grade"]:
         raise HTTPException(400, "لازم تختار نفس الصف الدراسي المحدد للغرفة.")
     if len(room["members"]) >= MAX_ROOM_SIZE:
-        raise HTTPException( full_status := 409, detail="الغرفة مكتملة حاليًا.")
+        raise HTTPException(status_code=409, detail="الغرفة مكتملة حاليًا.")
     return {"code": req.code.upper(), "grade": room["grade"]}
 
 @router.post("/classroom/teacher")
