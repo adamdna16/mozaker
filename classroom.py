@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
+from curriculum import retrieve_context
 
 router = APIRouter()
 ROOMS = {}
@@ -26,6 +27,8 @@ GRADES = {
 class RoomRequest(BaseModel):
     name: str = Field(min_length=1, max_length=30)
     grade: str
+    subject: str = Field(default="اللغة العربية", max_length=100)
+    term: str = Field(default="الترم الأول", max_length=30)
 
 
 class JoinRequest(RoomRequest):
@@ -47,14 +50,18 @@ def get_room(code):
 @router.post("/classroom/create")
 def create_room(req: RoomRequest):
     name = clean_name(req.name)
-    if not name or req.grade not in GRADES:
-        raise HTTPException(422, "اكتب اسمًا واختر صفًا دراسيًا صحيحًا.")
+    if not name or req.grade not in GRADES or req.term not in {"الترم الأول", "الترم الثاني"}:
+        raise HTTPException(422, "اكتب اسمًا واختر صفًا وفصلًا دراسيًا صحيحًا.")
+    if not req.subject.strip():
+        raise HTTPException(422, "اختار المادة الدراسية.")
     code = secrets.token_hex(3).upper()
     while code in ROOMS:
         code = secrets.token_hex(3).upper()
     ROOMS[code] = {
         "created": time.time(),
         "grade": req.grade,
+        "subject": req.subject.strip(),
+        "term": req.term,
         "members": set(),
         "history": [],
     }
@@ -64,8 +71,8 @@ def create_room(req: RoomRequest):
 @router.post("/classroom/join")
 def join_room(req: JoinRequest):
     room = get_room(req.code)
-    if req.grade != room["grade"]:
-        raise HTTPException(400, "لازم تختار نفس الصف الدراسي المحدد للغرفة.")
+    if req.grade != room["grade"] or req.subject.strip() != room["subject"] or req.term != room["term"]:
+        raise HTTPException(400, "لازم تختار نفس الصف والمادة والفصل الدراسي المحدد للحصة.")
     if len(room["members"]) >= MAX_ROOM_SIZE:
         raise HTTPException(status_code=409, detail="الجلسة مستخدمة بالفعل. كل حصة مخصصة لطالب واحد.")
     return {"code": req.code.upper(), "grade": room["grade"]}
@@ -82,6 +89,13 @@ async def teacher_reply(payload: dict):
     if not key:
         raise HTTPException(503, "مفتاح Gemini غير مضبوط على السيرفر.")
     grade = room["grade"]
+    subject = room["subject"]
+    term = room["term"]
+    curriculum = retrieve_context(grade, subject, term, question, limit=4)
+    curriculum_text = "\\n\\n".join(
+        f"[{item.get('title')}، صفحة {item.get('page')}]\\n{item.get('text','')}"
+        for item in curriculum
+    )
     # Keep free-tier usage predictable: at most five teacher turns per room per minute.
     now = time.monotonic()
     calls = room.setdefault("teacher_calls", [])
@@ -96,7 +110,7 @@ async def teacher_reply(payload: dict):
             contents=question,
             config=types.GenerateContentConfig(
                 system_instruction=(
-                    f"أنت مدرس خصوصي ذكي داخل مُذاكِر لطالب واحد في {grade}. "
+                    f"أنت مدرس خصوصي ذكي داخل مُذاكِر لطالب واحد في {grade}، مادة {subject}، {term}. "
                     "اشرح بالعربية المصرية الواضحة وبما يناسب المرحلة، خطوة بخطوة. "
                     "ابدأ بالإجابة المباشرة ثم مثال بسيط عند الحاجة. "
                     "لا تفترض أن الطالب فهم؛ اختم بسؤال تحقق قصير أو اطلب منه تجربة خطوة بنفسه. "
@@ -109,7 +123,8 @@ async def teacher_reply(payload: dict):
                     "{\\\"type\\\":\\\"line\\\",\\\"x1\\\":0.1,\\\"y1\\\":0.2,\\\"x2\\\":0.8,\\\"y2\\\":0.2}, "
                     "{\\\"type\\\":\\\"circle\\\",\\\"x\\\":0.5,\\\"y\\\":0.5,\\\"r\\\":0.12}, "
                     "{\\\"type\\\":\\\"rect\\\",\\\"x\\\":0.1,\\\"y\\\":0.2,\\\"w\\\":0.4,\\\"h\\\":0.2}. "
-                    "كل الإحداثيات نسب بين 0 و1. استخدم السبورة فقط إذا كان الرسم أو التنظيم البصري سيساعد فعلًا."
+                    "كل الإحداثيات نسب بين 0 و1. استخدم السبورة فقط إذا كان الرسم أو التنظيم البصري سيساعد فعلًا. "
+                    + ("اعتمد على مقتطفات الكتاب التالية عند صلتها بالسؤال، ولا تخترع معلومات أو صفحات. اذكر اسم المصدر ورقم الصفحة في نهاية الشرح:\\n" + curriculum_text if curriculum_text else "لا توجد مقتطفات كتاب مفهرسة لهذه المادة والصف؛ وضح أن الشرح عام ولا تنسبه لكتاب الوزارة.")
                 ),
             ),
         )
@@ -141,7 +156,7 @@ async def teacher_reply(payload: dict):
                 elif all(key in clean for key in ({"line": ("x1", "y1", "x2", "y2"), "circle": ("x", "y", "r"), "rect": ("x", "y", "w", "h")}[item["type"]])):
                     safe_actions.append(clean)
         await broadcast(code, {"type": "teacher", "answer": answer, "actions": safe_actions, "grade": grade})
-        return {"answer": answer, "actions": safe_actions, "grade": grade}
+        return {"answer": answer, "actions": safe_actions, "grade": grade, "sources": [{"title": x.get("title"), "page": x.get("page"), "source_url": x.get("source_url")} for x in curriculum]}
     except HTTPException:
         raise
     except Exception as exc:
