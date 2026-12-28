@@ -229,5 +229,12 @@ async def classroom_live_socket(websocket: WebSocket, code: str):
     ):
         await websocket.close(code=1008)
         return
+    if room.get("live_active"):
+        await websocket.close(code=1013)
+        return
+    room["live_active"] = True
     await websocket.accept()
-    await run_live_session(websocket, room)
+    try:
+        await run_live_session(websocket, room)
+    finally:
+        room["live_active"] = False
