@@ -32,12 +32,54 @@ def _live_config(room: dict, question_context: str) -> dict:
         instruction += "\nمقتطفات المنهج المطابقة:\n" + question_context
     else:
         instruction += "\nلا توجد مقتطفات كتاب مفهرسة لهذه المادة؛ اشرح بشكل تعليمي عام ولا تنسبه للوزارة."
+    board_tools = [{
+        "function_declarations": [
+            {
+                "name": "write_on_board",
+                "description": "اكتب عنوانًا أو معادلة قصيرة على سبورة الطالب أثناء الشرح.",
+                "parameters": {"type": "OBJECT", "properties": {
+                    "x": {"type": "NUMBER", "description": "موضع أفقي من 0 إلى 1"},
+                    "y": {"type": "NUMBER", "description": "موضع رأسي من 0 إلى 1"},
+                    "text": {"type": "STRING", "description": "النص القصير"}
+                }, "required": ["x", "y", "text"]}
+            },
+            {
+                "name": "draw_line",
+                "description": "ارسم خطًا توضيحيًا على السبورة.",
+                "parameters": {"type": "OBJECT", "properties": {
+                    "x1": {"type": "NUMBER"}, "y1": {"type": "NUMBER"},
+                    "x2": {"type": "NUMBER"}, "y2": {"type": "NUMBER"}
+                }, "required": ["x1", "y1", "x2", "y2"]}
+            },
+            {
+                "name": "draw_circle",
+                "description": "ارسم دائرة توضيحية على السبورة.",
+                "parameters": {"type": "OBJECT", "properties": {
+                    "x": {"type": "NUMBER"}, "y": {"type": "NUMBER"},
+                    "r": {"type": "NUMBER"}
+                }, "required": ["x", "y", "r"]}
+            },
+            {
+                "name": "draw_rectangle",
+                "description": "ارسم مستطيلاً توضيحيًا على السبورة.",
+                "parameters": {"type": "OBJECT", "properties": {
+                    "x": {"type": "NUMBER"}, "y": {"type": "NUMBER"},
+                    "w": {"type": "NUMBER"}, "h": {"type": "NUMBER"}
+                }, "required": ["x", "y", "w", "h"]}
+            }
+        ]
+    }]
+    instruction += (
+        " عند شرح مسألة أو مفهوم بصري، استخدم أدوات السبورة المناسبة لكتابة "
+        "المعادلات أو رسم الأشكال، ولا تستخدمها بلا داعٍ. اجعل الإحداثيات بين 0 و1."
+    )
     return {
         "response_modalities": ["AUDIO"],
         "speech_config": {"language_code": "ar-EG"},
         "input_audio_transcription": {},
         "output_audio_transcription": {},
         "system_instruction": instruction,
+        "tools": board_tools,
     }
 
 
