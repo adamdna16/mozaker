@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 from curriculum import retrieve_context
+from gemini_live import run_live_session
 
 router = APIRouter()
 ROOMS = {}
@@ -211,3 +212,22 @@ async def classroom_socket(websocket: WebSocket, code: str):
     finally:
         CLIENTS[code].discard(websocket)
         room["members"].discard(name)
+
+
+@router.websocket("/classroom/live/{code}")
+async def classroom_live_socket(websocket: WebSocket, code: str):
+    """Dedicated private Gemini Live audio stream for the single learner."""
+    code = code.upper()
+    room = ROOMS.get(code)
+    grade = websocket.query_params.get("grade", "")
+    name = clean_name(websocket.query_params.get("name", "طالب"))
+    if (
+        not room
+        or time.time() - room["created"] > ROOM_TTL
+        or grade != room["grade"]
+        or name not in room["members"]
+    ):
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    await run_live_session(websocket, room)
