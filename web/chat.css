@@ -476,3 +476,30 @@ textarea:focus-visible,
         max-width: 92%
     }
 }
+
+
+/* ===== Premium refresh: chat workspace ===== */
+body.app{background:radial-gradient(900px 520px at 78% -20%,#2bc4b01c,transparent 65%),var(--lapis);color:var(--papyrus)}
+.side{background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 98%,#fff 2%),var(--lapis));border-inline-end:1px solid color-mix(in srgb,var(--gold) 24%,transparent);padding:22px 18px;gap:16px}
+.side .logo{font-size:29px;letter-spacing:-.5px}
+.newbtn{background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 16%,var(--panel)),var(--panel));border:1px solid color-mix(in srgb,var(--gold) 52%,transparent);padding:12px 14px;border-radius:14px;text-align:right;box-shadow:0 8px 24px #0002}
+.newbtn:hover{background:color-mix(in srgb,var(--gold) 18%,var(--panel))}
+.examlink{border-radius:14px;padding:12px;background:linear-gradient(135deg,var(--gold),color-mix(in srgb,var(--gold) 55%,var(--faience)));box-shadow:0 8px 24px color-mix(in srgb,var(--gold) 15%,transparent)}
+.list{gap:5px;padding:4px 0}
+.item{padding:3px;border:1px solid transparent;border-radius:12px}
+.item.on{border-color:color-mix(in srgb,var(--gold) 28%,transparent);background:color-mix(in srgb,var(--gold) 11%,transparent)}
+.item:hover{background:color-mix(in srgb,var(--papyrus) 7%,transparent)}
+.main{position:relative;background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--faience) 7%,transparent),transparent 45%)}
+.top{height:70px;padding:0 clamp(16px,4vw,44px);border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--lapis) 82%,transparent);backdrop-filter:blur(18px)}
+.msgs{max-width:900px;padding:30px clamp(16px,4vw,42px) 20px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.msgs>*{animation:messageIn .24s ease both}
+@keyframes messageIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+.composer{max-width:900px;padding:12px 18px 14px}
+.row2{padding:7px;border:1px solid color-mix(in srgb,var(--gold) 26%,transparent);border-radius:19px;background:color-mix(in srgb,var(--panel) 92%,transparent);box-shadow:0 16px 42px #0003}
+textarea{border:0!important;background:transparent!important;min-height:48px;padding:10px 12px;outline:none!important;box-shadow:none!important}
+textarea:focus{border:0!important}
+.attach{border:0;background:color-mix(in srgb,var(--papyrus) 7%,transparent);border-radius:12px;min-height:44px}
+.row2 .btn{border-radius:13px;padding:11px 22px}
+.foot{padding-bottom:14px;opacity:.8}
+.scrim{backdrop-filter:blur(3px)}
+@media(max-width:800px){.side{box-shadow:-22px 0 60px #0007}.top{height:62px}.composer{padding-inline:12px}.row2{gap:6px}.row2 .btn{padding-inline:15px}}

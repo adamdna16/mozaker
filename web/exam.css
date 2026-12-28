@@ -243,3 +243,23 @@ legend {
         break-before: page
     }
 }
+
+
+/* ===== Premium refresh: exam studio ===== */
+body:has(.fm){background:radial-gradient(850px 450px at 90% -10%,#2bc4b018,transparent 60%),var(--lapis)}
+body:has(.fm)>.wrap{max-width:1080px}
+body:has(.fm) header{padding:18px 4px;margin-bottom:10px}
+body:has(.fm) section.noprint:first-of-type{background:linear-gradient(145deg,color-mix(in srgb,var(--panel) 96%,#fff 4%),var(--panel));border:1px solid color-mix(in srgb,var(--gold) 23%,transparent);border-radius:22px;padding:clamp(20px,4vw,38px);box-shadow:var(--shadow)}
+body:has(.fm) h2{font-size:clamp(29px,4vw,40px);margin-bottom:24px}
+.fm{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 26px}
+.fm fieldset:first-child,.fm fieldset:nth-of-type(2),.fm .one:nth-of-type(1){grid-column:1/-1}
+.fm .one input{min-height:50px;background:color-mix(in srgb,var(--lapis) 78%,transparent);border-color:var(--line);transition:border-color .2s,box-shadow .2s}
+.fm .one input:focus{border-color:var(--faience);box-shadow:0 0 0 3px color-mix(in srgb,var(--faience) 13%,transparent);outline:none}
+.fm>.btn{justify-self:start;min-width:190px}
+.pill span{padding:10px 21px;border-radius:12px}
+.pill input:checked+span{box-shadow:0 7px 20px color-mix(in srgb,var(--gold) 20%,transparent)}
+.paper{border-radius:16px}
+.acts{padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+.acts button{border-radius:11px}
+#gfbox{border:1px solid var(--line);border-radius:18px;padding:24px;background:var(--card)}
+@media(max-width:650px){.fm{grid-template-columns:1fr}.fm fieldset:first-child,.fm fieldset:nth-of-type(2),.fm .one:nth-of-type(1){grid-column:auto}.fm>.btn{width:100%}}
