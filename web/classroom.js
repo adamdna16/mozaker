@@ -3,8 +3,27 @@ let room = null, grade = null, name = null, ws = null, lastAnswer = "";
 let recognition = null, listening = false, finishing = false, recognizedText = "";
 const canvas = $("board");
 let ctx = canvas.getContext("2d"), drawing = false, lastPoint = null;
-const grades = ["الصف الأول الابتدائي","الصف الثاني الابتدائي","الصف الثالث الابتدائي","الصف الرابع الابتدائي","الصف الخامس الابتدائي","الصف السادس الابتدائي","الصف الأول الإعدادي","الصف الثاني الإعدادي","الصف الثالث الإعدادي","الصف الأول الثانوي","الصف الثاني الثانوي","الصف الثالث الثانوي"];
-grades.forEach(g => { const o=document.createElement("option"); o.value=g; o.textContent=g; $("grade").append(o); });
+let catalog = [];
+async function loadClassroomCatalog() {
+  try {
+    const response = await fetch("/catalog");
+    if (!response.ok) throw new Error("catalog");
+    const data = await response.json();
+    catalog = data.grades || [];
+    $("grade").replaceChildren(new Option("اختار الصف الدراسي", ""));
+    catalog.forEach(item => $("grade").add(new Option(item.name, item.name)));
+    updateClassroomSubjects();
+  } catch {
+    status("entryStatus", "تعذر تحميل الصفوف والمواد. حدّث الصفحة وحاول مجددًا.");
+  }
+}
+function updateClassroomSubjects() {
+  const item = catalog.find(x => x.name === $("grade").value);
+  $("subject").replaceChildren();
+  (item?.subjects || ["اللغة العربية"]).forEach(subject => $("subject").add(new Option(subject, subject)));
+}
+$("grade").addEventListener("change", updateClassroomSubjects);
+loadClassroomCatalog();
 function status(id, message) { $(id).textContent = message; }
 async function api(path, data) {
   const response = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
@@ -14,11 +33,13 @@ async function api(path, data) {
 }
 function profile() {
   name=$("name").value.trim(); grade=$("grade").value;
-  if (!name || !grade) throw new Error("اكتب اسم العرض واختار الصف الدراسي.");
-  return {name, grade};
+  const subject=$("subject").value, term=$("term").value;
+  if (!name || !grade || !subject) throw new Error("اكتب اسم العرض واختار الصف والمادة.");
+  return {name, grade, subject, term};
 }
 async function enter(code) {
   room=code; $("roomCode").textContent=code; $("roomGrade").textContent=grade;
+  $("roomSubject").textContent="المادة: "+$("subject").value+" · "+$("term").value;
   $("entry").hidden=true; $("classroom").hidden=false; fitCanvas(); connect();
 }
 $("create").onclick=async()=>{try{const d=await api("/classroom/create",profile());await enter(d.code);}catch(e){status("entryStatus",e.message);}};
