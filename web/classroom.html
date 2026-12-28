@@ -31,12 +31,13 @@
 <section class="panel teacher">
 <div class="teachericon">م</div><div><b>مدرس مُذاكِر AI</b><small id="teacherState">جاهز يسمع سؤالك لما تضغط ابدأ التسجيل.</small></div>
 <div id="teacherAnswer" class="answer" aria-live="polite">أهلًا بك! ابدأ بسؤالك، وبعد ما تخلص اضغط «انتهيت» عشان أجاوبك.</div>
-<div class="voice-controls"><button id="startVoice" type="button">🎙️ ابدأ التسجيل</button><button id="finishVoice" type="button" class="secondary" disabled>انتهيت</button></div>
-<div id="transcript" class="transcript" aria-live="polite">الكلام اللي هيتعرف عليه المتصفح هيظهر هنا.</div>
+<div class="voice-controls"><button id="startLive" type="button">🎧 ابدأ Gemini Live</button><button id="stopLive" type="button" class="secondary" disabled>إنهاء الجلسة</button></div>
+<div id="transcript" class="transcript" aria-live="polite">بعد بدء Gemini Live ستظهر تفريغات الكلام هنا.</div>
+<p id="liveSources" class="privacy-note"></p>
 <form id="askForm"><input id="question" maxlength="1500" placeholder="أو اكتب سؤالك هنا..." required><button>إرسال</button></form>
 <button id="speak" class="secondary full" type="button">🔊 إعادة قراءة الإجابة</button>
 <button id="stopTeacher" class="secondary full" type="button">إيقاف الصوت</button>
-<p class="privacy-note">الميكروفون يعمل فقط بعد ضغطك على «ابدأ التسجيل»، ويتوقف عند «انتهيت». تحويل الصوت إلى نص يعتمد على دعم المتصفح.</p>
+<p class="privacy-note">Gemini Live يستخدم بثًا صوتيًا مباشرًا ثنائي الاتجاه. الميكروفون لا يعمل إلا بعد ضغطك على زر البدء، ويمكنك إيقاف الجلسة في أي وقت. استخدمه في مكان خاص وبموافقة من حولك.</p>
 </section>
 </aside>
 </div>
