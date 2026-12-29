@@ -11,6 +11,7 @@ os.environ.pop("GEMINI_API_KEY", None)
 import security
 import curriculum
 import gemini_live
+import classroom
 import server
 from fastapi.testclient import TestClient
 
@@ -121,6 +122,11 @@ with TestClient(server.app) as c:
     }).json()
     check("classroom returns code and secret token", len(room["code"]) == 6 and len(room["token"]) >= 20)
     check("classroom stores bilingual language selection", room.get("response_language") == "ar")
+    bilingual_room = c.post("/classroom/create", json={
+        "name": "آدم", "grade": "الصف الأول الإعدادي", "subject": "العلوم",
+        "term": "الترم الأول", "response_language": "both",
+    }).json()
+    check("classroom accepts Arabic-English teaching mode", bilingual_room.get("response_language") == "both")
     invalid_language_room = c.post("/classroom/create", json={
         "name": "آدم", "grade": "الصف الأول الإعدادي", "subject": "الرياضيات",
         "term": "الترم الأول", "response_language": "invalid",
@@ -156,7 +162,9 @@ check("review rejects wrong-grade, malformed, and unreviewed questions",
 
 
 os.environ["GEMINI_API_KEY"] = "dummy"
+seen_languages = []
 def fake_batch(grade, subject, term, topic, kind, amount, context, response_language="ar"):
+    seen_languages.append(response_language)
     return [
         {"type": "mcq", "q": "س1", "choices": list("abcd"), "answer": 0},
         {"type": "mcq", "q": "س2", "choices": list("abcd"), "answer": 1},
@@ -169,6 +177,12 @@ class FakeReviewClient:
     models = FakeReviewModels()
 check("chat verifier fails closed when the answer cannot be confirmed",
       "مش قادر أتأكد" in server.verify_chat_answer(FakeReviewClient(), "حل المسألة", [], "المسودة"))
+classroom_review = classroom._verify_teacher_response(
+    FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
+    "مسودة إجابة", [], "", "both",
+)
+check("classroom verifier rejects unconfirmed explanations",
+      classroom_review[1] is False and classroom_review[2] is False and "مش قادر أتأكد" in classroom_review[0])
 
 with TestClient(server.app) as c:
     jid = c.post("/exam/start", json={
@@ -177,6 +191,7 @@ with TestClient(server.app) as c:
         "term": "الترم الأول",
         "count": 3,
         "kind": "mcq",
+        "response_language": "both",
     }).json()["id"]
     for _ in range(50):
         s = c.get(f"/exam/{jid}").json()
@@ -184,6 +199,7 @@ with TestClient(server.app) as c:
             break
         time.sleep(0.1)
     check("partial job reaches terminal 'partial' (2/3)", s["status"] == "partial" and s["done"] == 2 and s["total"] == 3)
+    check("exam worker receives bilingual output setting", "both" in seen_languages)
     check("fifth-primary legacy Arabic file loaded",
           bool(server.load_chunks(server.CATALOG["الصف الخامس الابتدائي"])))
 
