@@ -216,13 +216,13 @@ VALID_TERMS = ("الترم الأول", "الترم الثاني")
 
 CURRICULUM_DIR = os.path.join(BASE, "data", "data", "texts")
 CURRICULUM_FILES = {
-    "الصف الأول الابتدائي": "arabic_g1.txt",
+    # Verified against the source files' own syllabus headings.
+    "الصف الأول الإعدادي": "arabic_g1.txt",
     "الصف الثالث الابتدائي": "arabic_g3.txt",
-    "الصف الرابع الابتدائي": "arabic_g4.txt",
-    # Legacy aliases preserved for backward compatibility
-    "الصف الأول": "arabic_g1.txt",
+    "الصف الخامس الابتدائي": "arabic_g4.txt",
+    # Unambiguous legacy aliases only.
     "الصف الثالث": "arabic_g3.txt",
-    "الصف الرابع": "arabic_g4.txt",
+    "الصف الخامس": "arabic_g4.txt",
 }
 
 PRIMARY_SUBJECTS = [
@@ -305,16 +305,24 @@ def catalog():
     grades = []
     for grade, subjects in GRADE_SUBJECTS.items():
         indexed_subjects = [subj for subj in subjects if has_indexed_curriculum(grade, subj)]
+        indexed_terms = {
+            subj: [
+                term for term in VALID_TERMS
+                if has_indexed_curriculum(grade, subj, term)
+            ]
+            for subj in subjects
+        }
         grades.append({
             "name": grade,
             "subjects": subjects,
             "indexed_subjects": indexed_subjects,
+            "indexed_terms": indexed_terms,
         })
     return {
         "academic_year": ACADEMIC_YEAR,
         "terms": list(VALID_TERMS),
         "grades": grades,
-        "legacy_grades": [g for g in ("الصف الأول", "الصف الثالث", "الصف الرابع") if g in CATALOG],
+        "legacy_grades": [g for g in ("الصف الثالث", "الصف الخامس") if g in CATALOG],
         "official_books_url": OFFICIAL_BOOKS_URL,
         "curriculum_status": "partial_local_index",
         "notice": "الأسئلة والمحادثات تستند إلى الملفات المفهرسة عند توفرها، وعند غياب كتاب مفهرس تكون تدريبًا عامًا مناسبًا للمستوى.",
@@ -672,7 +680,9 @@ def run_job(job_id: str, grade: str, subject: str, term: str, topic: str, count:
     try:
         indexed_rows = retrieve_context(grade, subject, term, topic or subject, limit=4)
         chunks = [row["text"] for row in indexed_rows if row.get("text")]
-        if not chunks and subject == "اللغة العربية":
+        # Bundled legacy text files contain first-term material only.
+        # Never feed them into a second-term exam as unrelated context.
+        if not chunks and subject == "اللغة العربية" and term == "الترم الأول":
             chunks = load_chunks(CATALOG.get(grade))
         grounded = bool(chunks)
 
@@ -778,13 +788,15 @@ def exam_start(req: ExamReq, request: Request):
     term = sanitize_plain_text(req.term, max_len=30)
 
     is_legacy_grade = grade in CATALOG and grade not in GRADE_SUBJECTS
+    if is_legacy_grade and subject != "اللغة العربية":
+        raise HTTPException(status_code=400, detail="الاسم القديم للصف متاح لمادة اللغة العربية فقط.")
     if not is_legacy_grade:
         if grade not in GRADE_SUBJECTS:
             raise HTTPException(status_code=400, detail="الصف الدراسي غير متاح.")
         if subject not in GRADE_SUBJECTS[grade]:
             raise HTTPException(status_code=400, detail="المادة غير متاحة لهذا الصف.")
-        if term not in VALID_TERMS:
-            raise HTTPException(status_code=400, detail="الفصل الدراسي غير صحيح.")
+    if term not in VALID_TERMS:
+        raise HTTPException(status_code=400, detail="الفصل الدراسي غير صحيح.")
     if req.kind not in KIND_TXT:
         raise HTTPException(status_code=400, detail="نوع الأسئلة غير معروف.")
 
