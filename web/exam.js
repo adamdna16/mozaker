@@ -25,13 +25,21 @@ function updateSourceNotice() {
   if (!sourceNotice) return;
   const gName = gradeSelect?.value || "";
   const sName = subjectSelect?.value || "";
+  const term = termSelect?.value || "";
   const entry = catalogGrades.find((g) => (typeof g === "object" ? g.name : g) === gName);
-  const indexed = Array.isArray(entry?.indexed_subjects) && entry.indexed_subjects.includes(sName);
+  const indexedTerms = entry?.indexed_terms?.[sName];
+  const hasAnyIndexed = Array.isArray(entry?.indexed_subjects) && entry.indexed_subjects.includes(sName);
+  const indexed = Array.isArray(indexedTerms)
+    ? indexedTerms.includes(term)
+    : hasAnyIndexed;
   if (indexed) {
-    sourceNotice.textContent = "يوجد ملف منهج محلي لهذه المادة — ستُبنى الأسئلة عليه.";
+    sourceNotice.textContent = "يوجد ملف منهج محلي مطابق للصف والمادة والترم — ستُبنى الأسئلة عليه.";
     sourceNotice.className = "source-note";
+  } else if (hasAnyIndexed) {
+    sourceNotice.textContent = "الملف المحلي لا يغطي الترم المختار — الأسئلة ستكون تدريبًا عامًا مناسبًا للمستوى، دون استخدام ملف ترم آخر.";
+    sourceNotice.className = "source-note general";
   } else {
-    sourceNotice.textContent = "لا يوجد كتاب مفهرس لهذه المادة بعد — الأسئلة ستكون تدريبًا عامًا مناسبًا للمستوى.";
+    sourceNotice.textContent = "لا يوجد كتاب مفهرس مطابق لهذه المادة والصف — الأسئلة ستكون تدريبًا عامًا مناسبًا للمستوى.";
     sourceNotice.className = "source-note general";
   }
 }
@@ -108,7 +116,8 @@ function render() {
   $("#ttl").textContent = "امتحان: " + title;
   $("#cnt").textContent = questions.length + " سؤال";
   if (badge) {
-    badge.textContent = groundedFlag ? "مستند إلى ملف منهج محلي" : "تدريب عام مناسب للمستوى";
+    badge.textContent = (groundedFlag ? "مستند إلى ملف منهج محلي" : "تدريب عام مناسب للمستوى")
+      + " · الإجابات خضعت لمراجعة آلية ثانية";
   }
 
   const ol = $("#qs");
@@ -213,6 +222,7 @@ async function poll(id) {
 
 gradeSelect?.addEventListener("change", updateSubjects);
 subjectSelect?.addEventListener("change", updateSourceNotice);
+termSelect?.addEventListener("change", updateSourceNotice);
 
 $("#f")?.addEventListener("submit", async (e) => {
   e.preventDefault();

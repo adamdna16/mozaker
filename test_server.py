@@ -79,6 +79,21 @@ with TestClient(server.app) as c:
     cat = c.get("/catalog").json()
     check("catalog covers 12 grades with subjects",
           len(cat["grades"]) == 12 and all("subjects" in g and g["subjects"] for g in cat["grades"]))
+    check("catalog exposes term-specific curriculum availability",
+          all("indexed_terms" in g for g in cat["grades"]))
+    check("arabic_g1 is assigned to first preparatory, not first primary",
+          server.CATALOG.get("الصف الأول الإعدادي") == "arabic_g1.txt"
+          and server.CATALOG.get("الصف الأول الابتدائي") != "arabic_g1.txt")
+    check("arabic_g3 remains assigned to third primary",
+          server.CATALOG.get("الصف الثالث الابتدائي") == "arabic_g3.txt")
+    check("arabic_g4 is assigned to fifth primary, not fourth primary",
+          server.CATALOG.get("الصف الخامس الابتدائي") == "arabic_g4.txt"
+          and server.CATALOG.get("الصف الرابع الابتدائي") != "arabic_g4.txt")
+    check("legacy Arabic books are first-term only",
+          curriculum.has_indexed_curriculum("الصف الأول الإعدادي", "اللغة العربية", "الترم الأول")
+          and not curriculum.has_indexed_curriculum("الصف الأول الإعدادي", "اللغة العربية", "الترم الثاني"))
+    check("second-term retrieval never falls back to first-term legacy material",
+          curriculum.retrieve_context("الصف الأول الإعدادي", "اللغة العربية", "الترم الثاني", "الفاعل") == [])
 
     r = c.post("/ocr", files={"file": ("a.png", io.BytesIO(PNG), "image/png")})
     check("ocr without key -> 503", r.status_code == 503)
@@ -110,6 +125,25 @@ check("valid MCQ is accepted", server.clean_question({"type": "mcq", "q": "سؤ�
 check("boolean MCQ answer is rejected", server.clean_question({"type": "mcq", "q": "سؤال", "choices": ["أ", "ب", "ج", "د"], "answer": True}, "mcq") is None)
 check("non-integer true/false answer is rejected", server.clean_question({"type": "tf", "q": "سؤال", "choices": ["صح", "غلط"], "answer": 0.5}, "tf") is None)
 check("JSON code fences are parsed", server.parse_json('```json\n{"questions": []}\n```') == {"questions": []})
+review_candidates = [
+    {"type": "mcq", "q": "سؤال متعدد", "choices": ["أ", "ب", "ج", "د"], "answer": 0},
+    {"type": "mcq", "q": "سؤال خارج المستوى", "choices": ["أ", "ب", "ج", "د"], "answer": 1},
+    {"type": "tf", "q": "عبارة", "choices": ["صح", "غلط"], "answer": 0},
+]
+review_results = [
+    {"index": 0, "grade_appropriate": True, "subject_relevant": True,
+     "has_one_clear_answer": True, "answer": 2},
+    {"index": 1, "grade_appropriate": False, "subject_relevant": True,
+     "has_one_clear_answer": True, "answer": 1},
+    {"index": 2, "grade_appropriate": True, "subject_relevant": True,
+     "has_one_clear_answer": True, "answer": True},
+]
+reviewed = server.apply_question_reviews(review_candidates, review_results)
+check("independent review corrects a wrong answer key",
+      len(reviewed) == 1 and reviewed[0]["answer"] == 2)
+check("review rejects wrong-grade, malformed, and unreviewed questions",
+      len(reviewed) == 1 and reviewed[0]["q"] == "سؤال متعدد")
+
 
 os.environ["GEMINI_API_KEY"] = "dummy"
 def fake_batch(grade, subject, term, topic, kind, amount, context):
@@ -121,7 +155,7 @@ server.make_batch = fake_batch
 
 with TestClient(server.app) as c:
     jid = c.post("/exam/start", json={
-        "grade": "الصف الرابع الابتدائي",
+        "grade": "الصف الخامس الابتدائي",
         "subject": "اللغة العربية",
         "term": "الترم الأول",
         "count": 3,
@@ -133,7 +167,8 @@ with TestClient(server.app) as c:
             break
         time.sleep(0.1)
     check("partial job reaches terminal 'partial' (2/3)", s["status"] == "partial" and s["done"] == 2 and s["total"] == 3)
-    check("curriculum legacy arabic file loaded", bool(server.load_chunks(server.CATALOG["الصف الرابع الابتدائي"])))
+    check("fifth-primary legacy Arabic file loaded",
+          bool(server.load_chunks(server.CATALOG["الصف الخامس الابتدائي"])))
 
     jid2 = c.post("/exam/start", json={
         "grade": "الصف الثاني الثانوي",

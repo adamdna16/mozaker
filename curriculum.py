@@ -33,9 +33,13 @@ _INDEX_CACHE: list[dict[str, Any]] = []
 _INDEX_SIG: tuple[int, int] | None = None
 
 LEGACY_GRADE_MAP = {
-    "الصف الأول الابتدائي": ("arabic_g1.txt", "كتاب اللغة العربية - الصف الأول الابتدائي (ملف محلي)"),
+    # Verified against the source files' own syllabus headings.
+    "الصف الأول الإعدادي": ("arabic_g1.txt", "كتاب اللغة العربية - الصف الأول الإعدادي (ملف محلي)"),
     "الصف الثالث الابتدائي": ("arabic_g3.txt", "كتاب اللغة العربية - الصف الثالث الابتدائي (ملف محلي)"),
-    "الصف الرابع الابتدائي": ("arabic_g4.txt", "كتاب اللغة العربية - الصف الرابع الابتدائي (ملف محلي)"),
+    "الصف الخامس الابتدائي": ("arabic_g4.txt", "كتاب اللغة العربية - الصف الخامس الابتدائي (ملف محلي)"),
+    # Unambiguous aliases retained for older clients.
+    "الصف الثالث": ("arabic_g3.txt", "كتاب اللغة العربية - الصف الثالث الابتدائي (اسم قديم)"),
+    "الصف الخامس": ("arabic_g4.txt", "كتاب اللغة العربية - الصف الخامس الابتدائي (اسم قديم)"),
 }
 
 
@@ -180,12 +184,19 @@ def has_indexed_curriculum(grade: str, subject: str, term: str | None = None) ->
             if term is None or row.get("term") == term:
                 return True
     if subject == "اللغة العربية" and grade in LEGACY_GRADE_MAP:
+        # Bundled legacy text files contain first-term material only.
+        if term is not None and term not in ("الترم الأول", "الفصل الدراسي الأول"):
+            return False
         filename, _ = LEGACY_GRADE_MAP[grade]
         return (LEGACY_TEXTS / filename).is_file()
     return False
 
 
-def _retrieve_legacy_arabic(grade: str, query: str, limit: int) -> list[dict[str, Any]]:
+def _retrieve_legacy_arabic(
+    grade: str, query: str, term: str, limit: int
+) -> list[dict[str, Any]]:
+    if term not in ("الترم الأول", "الفصل الدراسي الأول"):
+        return []
     entry = LEGACY_GRADE_MAP.get(grade)
     if not entry:
         return []
@@ -248,5 +259,5 @@ def retrieve_context(
             for _, row in scored[:bounded_limit]
         ]
     if subject == "اللغة العربية":
-        return _retrieve_legacy_arabic(grade, query, bounded_limit)
+        return _retrieve_legacy_arabic(grade, query, term, bounded_limit)
     return []
