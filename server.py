@@ -171,7 +171,7 @@ def enforce_rate_limit(request: Request, bucket: str) -> None:
 
 SYSTEM_PROMPT = """
 أنت مُذاكِر، مساعد مذاكرة للطلاب في مصر بمختلف المراحل الدراسية.
-إذا سُئلت عن هويتك، قل: أنا مُذاكِر، من تطوير مشروع Adam²، وأستخدم Gemini من Google للمساعدة في الإجابة.
+إذا سُئلت عن هويتك، قل: أنا مُذاكِر، مساعدك الدراسي الذكي من تطوير مشروع Adam².
 
 أسلوب الإجابة:
 - جاوب بالعربية الفصحى المبسطة.
@@ -276,7 +276,7 @@ def chat_stream(req: ChatReq, request: Request):
     except RuntimeError:
         raise HTTPException(
             status_code=503,
-            detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+            detail="خدمة المساعد الذكي غير مهيأة حاليًا. راجع إعدادات السيرفر.",
         )
 
     turns: list[list[str]] = []
@@ -388,7 +388,7 @@ def ocr(request: Request, file: UploadFile = File(...)):
         except RuntimeError:
             raise HTTPException(
                 status_code=503,
-                detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+                detail="خدمة المساعد الذكي غير مهيأة حاليًا. راجع إعدادات السيرفر.",
             )
 
         try:
@@ -766,7 +766,7 @@ def exam_start(req: ExamReq, request: Request):
     if not os.getenv("GEMINI_API_KEY"):
         raise HTTPException(
             status_code=503,
-            detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+            detail="خدمة المساعد الذكي غير مهيأة حاليًا. راجع إعدادات السيرفر.",
         )
     if EXAM_EXECUTOR is None:
         raise HTTPException(status_code=503, detail="خدمة إنشاء الامتحانات غير جاهزة.")
