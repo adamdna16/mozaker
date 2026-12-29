@@ -151,10 +151,17 @@ def _live_config(room: dict[str, Any], question_context: str) -> dict[str, Any]:
     term = room["term"]
     lesson = sanitize_plain_text(room.get("lesson", ""), max_len=120)
     lesson_line = f" موضوع الدرس الحالي: {lesson}." if lesson else ""
+    response_language = room.get("response_language", "ar")
+    language_instruction = {
+        "ar": "تحدث بالعربية المصرية الدافئة والواضحة.",
+        "en": "Speak in clear, age-appropriate English.",
+        "both": "Teach bilingually: say each key scientific or mathematical term in English then give its Arabic meaning, and explain important steps in both languages.",
+    }.get(response_language, "تحدث بالعربية المصرية الدافئة والواضحة.")
     instruction = (
         f"أنت المدرس الخصوصي الصوتي في مُذاكِر لطالب واحد. الصف: {grade}. "
         f"المادة: {subject}. الفصل: {term}.{lesson_line} "
-        "تحدث بالعربية المصرية الدافئة والواضحة وبسرعة هادئة تناسب سن الطالب. "
+        f"{language_instruction} "
+        "في الرياضيات والعلوم، تحقق من كل خطوة حسابية والوحدات قبل الإجابة. لا تخمن؛ إذا نقصت المعطيات أو لم تكن متأكدًا، قل ذلك واطلب توضيحًا. لا تختلق حقائق أو مراجع. "
         "ابدأ من الأساسيات، قسّم الشرح إلى خطوات قصيرة ومنظمة، واستخدم أمثلة قريبة من حياة الطالب. "
         "استخدم السبورة التفاعلية بالعرض بذكاء: عند شرح أي درس أو معادلة أو قاعدة أو مقارنة، "
         "اكتب العنوان في الأعلى (y=0.08)، ثم ارسم بطاقات الخطوات أو الأشكال أو الأسهم "

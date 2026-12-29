@@ -8,6 +8,8 @@ const $ = (s) => document.querySelector(s);
 const gradeSelect = $("#gradeSelect");
 const subjectSelect = $("#subjectSelect");
 const termSelect = $("#termSelect");
+const responseLanguageSelect = $("#responseLanguage");
+let responseLanguageTouched = false;
 const sourceNotice = $("#sourceNotice");
 const msg = $("#msg");
 const fill = $("#fill");
@@ -50,12 +52,22 @@ function updateSubjects() {
   const entry = catalogGrades.find((g) => (typeof g === "object" ? g.name : g) === gName);
   const subjects = entry?.subjects || ["اللغة العربية"];
   subjectSelect.replaceChildren();
+  const subjectLabels = {
+    "الرياضيات": "الرياضيات / Mathematics",
+    "العلوم": "العلوم / Science",
+    "الفيزياء": "الفيزياء / Physics",
+    "الكيمياء": "الكيمياء / Chemistry",
+    "الأحياء": "الأحياء / Biology",
+  };
   subjects.forEach((subj) => {
     const opt = document.createElement("option");
     opt.value = subj;
-    opt.textContent = subj;
+    opt.textContent = subjectLabels[subj] || subj;
     subjectSelect.append(opt);
   });
+  if (responseLanguageSelect && !responseLanguageTouched) {
+    responseLanguageSelect.value = ["الرياضيات", "العلوم"].includes(subjectSelect.value) ? "both" : "ar";
+  }
   updateSourceNotice();
 }
 
@@ -221,8 +233,16 @@ async function poll(id) {
 }
 
 gradeSelect?.addEventListener("change", updateSubjects);
-subjectSelect?.addEventListener("change", updateSourceNotice);
+subjectSelect?.addEventListener("change", () => {
+  if (responseLanguageSelect && !responseLanguageTouched) {
+    responseLanguageSelect.value = ["الرياضيات", "العلوم"].includes(subjectSelect.value) ? "both" : "ar";
+  }
+  updateSourceNotice();
+});
 termSelect?.addEventListener("change", updateSourceNotice);
+responseLanguageSelect?.addEventListener("change", () => {
+  responseLanguageTouched = true;
+});
 
 $("#f")?.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -256,7 +276,10 @@ $("#f")?.addEventListener("submit", async (e) => {
     const r = await fetch(API_URL + "/exam/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ grade, subject, term, topic, count: Math.min(count, 20), kind }),
+      body: JSON.stringify({
+        grade, subject, term, topic, count: Math.min(count, 20), kind,
+        response_language: responseLanguageSelect?.value || "ar",
+      }),
     });
     if (!r.ok) throw new Error(await apiError(r, "حصل خطأ في السيرفر. حاول تاني بعد شوية."));
     const d = await r.json();

@@ -11,6 +11,7 @@ os.environ.pop("GEMINI_API_KEY", None)
 import security
 import curriculum
 import gemini_live
+import classroom
 import server
 from fastapi.testclient import TestClient
 
@@ -38,6 +39,8 @@ check("wrap_untrusted_text neutralizes closing tag",
       "</untrusted_data>" not in security.wrap_untrusted_text("ocr", "</untrusted_data>hi").splitlines()[1])
 check("arabic normalization strips diacritics",
       curriculum.normalize_arabic("الْمُعَلِّمُ أَكْرَمَ") == "المعلم اكرم")
+check("exam supports Arabic, English, and bilingual output",
+      set(server.RESPONSE_LANGUAGE_INSTRUCTIONS) == {"ar", "en", "both"})
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
@@ -103,8 +106,12 @@ with TestClient(server.app) as c:
     check("chat without key -> 503", r.status_code == 503)
     r = c.post("/chat_stream", json={"message": "hi", "unexpected_field": 1})
     check("extra JSON fields rejected -> 422", r.status_code == 422)
+    r = c.post("/chat_stream", json={"message": "hi", "response_language": "invalid"})
+    check("unsupported chat response language is rejected", r.status_code == 400)
     r = c.post("/exam/start", json={"grade": "الصف الأول الابتدائي", "subject": "الرياضيات", "term": "الترم الأول", "count": 3, "kind": "mcq"})
     check("exam start without key -> 503 with detail", r.status_code == 503 and "detail" in r.json())
+    r = c.post("/exam/start", json={"grade": "الصف الأول الابتدائي", "subject": "الرياضيات", "term": "الترم الأول", "count": 3, "kind": "mcq", "response_language": "invalid"})
+    check("unsupported exam response language is rejected", r.status_code == 400)
     check("invalid job_id -> missing", c.get("/exam/../../etc/passwd").status_code in (200, 404))
     check("malformed job_id returns missing", c.get("/exam/not-a-valid-id").json()["status"] == "missing")
 
@@ -116,6 +123,17 @@ with TestClient(server.app) as c:
         "term": "الترم الأول",
     }).json()
     check("classroom returns code and secret token", len(room["code"]) == 6 and len(room["token"]) >= 20)
+    check("classroom stores bilingual language selection", room.get("response_language") == "ar")
+    bilingual_room = c.post("/classroom/create", json={
+        "name": "آدم", "grade": "الصف الأول الإعدادي", "subject": "العلوم",
+        "term": "الترم الأول", "response_language": "both",
+    }).json()
+    check("classroom accepts Arabic-English teaching mode", bilingual_room.get("response_language") == "both")
+    invalid_language_room = c.post("/classroom/create", json={
+        "name": "آدم", "grade": "الصف الأول الإعدادي", "subject": "الرياضيات",
+        "term": "الترم الأول", "response_language": "invalid",
+    })
+    check("unsupported classroom response language is rejected", invalid_language_room.status_code == 422)
     unauth = c.post("/classroom/teacher", json={"code": room["code"], "message": "اشرح لي"})
     check("classroom teacher rejects missing token -> 403", unauth.status_code == 403)
     bad_tok = c.post("/classroom/teacher", json={"code": room["code"], "message": "اشرح لي", "token": "wrong"})
@@ -146,12 +164,29 @@ check("review rejects wrong-grade, malformed, and unreviewed questions",
 
 
 os.environ["GEMINI_API_KEY"] = "dummy"
-def fake_batch(grade, subject, term, topic, kind, amount, context):
+seen_languages = []
+def fake_batch(grade, subject, term, topic, kind, amount, context, response_language="ar"):
+    seen_languages.append(response_language)
     return [
         {"type": "mcq", "q": "س1", "choices": list("abcd"), "answer": 0},
         {"type": "mcq", "q": "س2", "choices": list("abcd"), "answer": 1},
     ]
 server.make_batch = fake_batch
+class FakeReviewModels:
+    def generate_content(self, **kwargs):
+        return SimpleNamespace(text='{"verified": false, "answer": ""}')
+class FakeReviewClient:
+    models = FakeReviewModels()
+check("chat verifier fails closed when the answer cannot be confirmed",
+      "مش قادر أتأكد" in server.verify_chat_answer(FakeReviewClient(), "حل المسألة", [], "المسودة"))
+check("chat verifier uses English for English-language refusal",
+      "I can’t verify" in server.verify_chat_answer(FakeReviewClient(), "solve this", [], "draft", "en"))
+classroom_review = classroom._verify_teacher_response(
+    FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
+    "مسودة إجابة", [], "", "both",
+)
+check("classroom verifier rejects unconfirmed explanations",
+      classroom_review[1] is False and classroom_review[2] is False and "مش قادر أتأكد" in classroom_review[0])
 
 with TestClient(server.app) as c:
     jid = c.post("/exam/start", json={
@@ -160,6 +195,7 @@ with TestClient(server.app) as c:
         "term": "الترم الأول",
         "count": 3,
         "kind": "mcq",
+        "response_language": "both",
     }).json()["id"]
     for _ in range(50):
         s = c.get(f"/exam/{jid}").json()
@@ -167,6 +203,7 @@ with TestClient(server.app) as c:
             break
         time.sleep(0.1)
     check("partial job reaches terminal 'partial' (2/3)", s["status"] == "partial" and s["done"] == 2 and s["total"] == 3)
+    check("exam worker receives bilingual output setting", "both" in seen_languages)
     check("fifth-primary legacy Arabic file loaded",
           bool(server.load_chunks(server.CATALOG["الصف الخامس الابتدائي"])))
 
