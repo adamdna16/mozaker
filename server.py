@@ -38,7 +38,7 @@ from security import (
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-MODEL = os.getenv("GEMINI_MODEL", "gemini-helium")
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 4000
 MAX_HISTORY_TURNS = 10
@@ -96,7 +96,7 @@ def get_client():
 FALLBACK_MODELS = [
     model for model in dict.fromkeys([
         MODEL,
-        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.8-flash"),
+        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.6-flash"),
         "gemini-3.6-flash",
         "gemini-3.5-flash-lite",
     ]) if model
