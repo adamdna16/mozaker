@@ -27,6 +27,7 @@
   const fileEl = $("#file");
   const jumpBtn = $("#jumpBottom");
   const toastEl = $("#toast");
+  const responseLanguageSelect = $("#responseLanguage");
 
   const NEW_TITLE = "محادثة جديدة";
   const SUGG = [
@@ -56,6 +57,13 @@
   };
 
   let chats = Array.isArray(store.get("mz_chats", [])) ? store.get("mz_chats", []) : [];
+  if (responseLanguageSelect) {
+    const savedLanguage = store.get("mz_response_language", "auto");
+    responseLanguageSelect.value = ["auto", "ar", "en", "both"].includes(savedLanguage) ? savedLanguage : "auto";
+    responseLanguageSelect.addEventListener("change", () => {
+      store.set("mz_response_language", responseLanguageSelect.value);
+    });
+  }
   let cur = null;
   let attached = null;
   let toastTimer = null;
@@ -467,7 +475,11 @@
       const r = await fetch(API_URL + "/chat_stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: fullText(last), history }),
+        body: JSON.stringify({
+          message: fullText(last),
+          history,
+          response_language: responseLanguageSelect?.value || "auto",
+        }),
         signal: ctl.signal,
       });
       if (!r.ok || !r.body) {
