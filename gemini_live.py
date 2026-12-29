@@ -299,7 +299,7 @@ async def run_live_session(websocket: WebSocket, room: dict[str, Any]) -> None:
         await websocket.send_json({
             "type": "live_error",
             "code": "not_configured",
-            "message": "خدمة Gemini Live غير مفعلة حاليًا (مفتاح GEMINI_API_KEY غير مضبوط). يمكنك استخدام الشرح النصي وصوت المتصفح.",
+            "message": "خدمة الشرح الصوتي غير مفعلة حاليًا. يمكنك استخدام الشرح النصي وصوت المتصفح.",
         })
         await websocket.close(code=1011, reason="GEMINI_API_KEY is not configured")
         return
@@ -328,7 +328,6 @@ async def run_live_session(websocket: WebSocket, room: dict[str, Any]) -> None:
             await websocket.send_json({
                 "type": "live_status",
                 "status": "connected",
-                "model": model,
                 "board_tools": True,
                 "sources": [
                     {
@@ -401,7 +400,7 @@ async def run_live_session(websocket: WebSocket, room: dict[str, Any]) -> None:
             await websocket.send_json({
                 "type": "live_error",
                 "code": "session_failed",
-                "message": "تعذر تشغيل جلسة Gemini Live حاليًا. راجع المفتاح والنموذج أو استخدم وضع الشرح النصي.",
+                "message": "تعذر تشغيل جلسة الشرح الصوتي حاليًا. حاول مرة أخرى أو استخدم وضع الشرح النصي.",
             })
         except Exception:
             pass
