@@ -358,12 +358,16 @@ def verify_chat_answer(client: Any, question: str, history: list[dict[str, Any]]
             if content:
                 context.append(f"{role}: {content}")
     language = "English" if len(re.findall(r"[A-Za-z]", question)) > len(re.findall(r"[ء-ي]", question)) else "Arabic"
+    question_block = wrap_untrusted_text("student_question", question, max_len=4000)
+    history_block = wrap_untrusted_text("chat_history", chr(10).join(context), max_len=6000)
+    draft_block = wrap_untrusted_text("draft_answer", draft, max_len=12000)
     prompt = f"""أنت مراجع دقيق لإجابة تعليمية قبل عرضها على طالب.
-السؤال الحالي: {question}
+السؤال الحالي:
+{question_block}
 السياق السابق:
-{chr(10).join(context)}
+{history_block}
 المسودة المطلوب مراجعتها:
-{draft}
+{draft_block}
 
 تحقق من صحة كل معلومة وخطوة حسابية، وأعد حل المسائل الرياضية بنفسك. افحص الوحدات والشروط، ولا تفترض صحة المسودة.
 - إذا كانت الإجابة صحيحة وكاملة، أعدها بعد تحسينها عند الحاجة.
