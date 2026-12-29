@@ -69,14 +69,18 @@
             <label class="one">عدد الأسئلة (1–20)
               <input id="count" type="text" inputmode="numeric" maxlength="2" value="10" placeholder="10" autocomplete="off">
             </label>
-            <fieldset class="kind-set">
-              <legend>نوع الأسئلة</legend>
-              <div class="pills">
-                <label class="pill"><input type="radio" name="kind" value="mcq" checked><span>اختيار</span></label>
-                <label class="pill"><input type="radio" name="kind" value="tf"><span>صح/غلط</span></label>
-                <label class="pill"><input type="radio" name="kind" value="mix"><span>مختلط</span></label>
-              </div>
-            </fieldset>
+            <label class="one">نوع الأسئلة
+              <select id="kindSelect">
+                <option value="mcq">اختيار من متعدد</option>
+                <option value="tf">صح / غلط</option>
+                <option value="mix">مختلط (اختيار + صح وغلط + كتابي)</option>
+                <option value="explain">بما تفسر</option>
+                <option value="justify">علل</option>
+                <option value="essay">مقالي</option>
+                <option value="short">إجابة قصيرة / أكمل / اذكر</option>
+                <option value="all">كل الأنواع</option>
+              </select>
+            </label>
           </div>
 
           <p class="source-note" id="sourceNotice">جارٍ التحقق من حالة الملفات...</p>

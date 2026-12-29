@@ -38,7 +38,8 @@ from security import (
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+from model_fallback import MODEL, generate_content_with_fallback, generate_content_stream_with_fallback
+
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 4000
 MAX_HISTORY_TURNS = 10
@@ -92,7 +93,6 @@ def get_client():
             from google import genai
             _client = genai.Client(api_key=api_key)
     return _client
-
 
 # ============================================================
 # Application lifecycle and shared resources
@@ -186,7 +186,7 @@ def enforce_rate_limit(request: Request, bucket: str) -> None:
 
 SYSTEM_PROMPT = """
 أنت مُذاكِر، مساعد مذاكرة للطلاب في مصر بمختلف المراحل الدراسية.
-إذا سُئلت عن هويتك، قل: أنا مُذاكِر، من تطوير مشروع Adam²، وأستخدم Gemini من Google للمساعدة في الإجابة.
+إذا سُئلت عن هويتك، قل فقط: أنا مُذاكِر، مساعدك الذكي للمذاكرة. أساعدك على فهم الدروس وحل الأسئلة خطوة بخطوة. لا تذكر اسم أي شركة أو مزود أو نموذج أو تقنية داخلية، حتى لو سُئلت عنها؛ عرّف نفسك دائمًا باسم مُذاكِر فقط.
 
 أسلوب الإجابة:
 - جاوب بالعربية الفصحى المبسطة والودودة.
@@ -262,7 +262,12 @@ CATALOG = {
 KIND_TXT = {
     "mcq": "كل الأسئلة اختيار من متعدد (type = mcq).",
     "tf": "كل الأسئلة صح وغلط (type = tf).",
-    "mix": "اخلط بين النوعين: اختيار من متعدد (mcq) وصح وغلط (tf).",
+    "mix": "اخلط بين الاختيار من متعدد والصح والغلط والأسئلة المقالية القصيرة.",
+    "explain": "أسئلة بما تفسر: اطلب تفسير السبب العلمي أو التاريخي مع إجابة نموذجية مختصرة.",
+    "justify": "أسئلة علل: اطلب ذكر السبب أو التعليل مع إجابة نموذجية دقيقة.",
+    "essay": "أسئلة مقالية: اطلب إجابة منظمة بعناصر واضحة وإجابة نموذجية ونقاط تصحيح.",
+    "short": "أسئلة أكمل/إجابة قصيرة/اذكر: اطلب إجابة مباشرة مع نموذج الإجابة.",
+    "all": "نوّع بين الاختيار من متعدد والصح والغلط وبما تفسر وعلل والمقالي والإجابة القصيرة.",
 }
 
 
@@ -291,7 +296,7 @@ class ExamReq(BaseModel):
     term: str = Field(default="الترم الأول", min_length=1, max_length=30)
     topic: str = Field(default="", max_length=200)
     count: int = Field(ge=1, le=MAX_EXAM_QUESTIONS)
-    kind: str = Field(default="mcq", max_length=10)
+    kind: str = Field(default="mcq", max_length=20)
     response_language: str = Field(default="ar", max_length=10)
 
 
@@ -305,9 +310,8 @@ def health():
         "ok": True,
         "service": "mozaker-api",
         "version": "3.0.0",
-        "gemini_configured": bool(os.getenv("GEMINI_API_KEY")),
+        "ai_enabled": bool(os.getenv("GEMINI_API_KEY")),
         "live_enabled": bool(os.getenv("GEMINI_API_KEY")),
-        "live_model": os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live"),
     }
 
 
@@ -385,9 +389,8 @@ def verify_chat_answer(
 {{"verified":true,"answer":"الإجابة النهائية"}}
 أو عند عدم القدرة على التحقق:
 {{"verified":false,"answer":""}}"""
-    response = client.models.generate_content(
-        model=MODEL,
-        contents=prompt,
+    response = generate_content_with_fallback(
+        client, contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             temperature=0,
@@ -419,7 +422,7 @@ def chat_stream(req: ChatReq, request: Request):
     except RuntimeError:
         raise HTTPException(
             status_code=503,
-            detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+            detail="خدمة المساعد الذكي غير مهيأة حاليًا. حاول مرة أخرى لاحقًا.",
         )
 
     from google.genai import types
@@ -469,14 +472,14 @@ def chat_stream(req: ChatReq, request: Request):
         last_chunk = None
         answer_parts: list[str] = []
         try:
-            stream = gemini_client.models.generate_content_stream(
-                model=MODEL,
+            stream_chunks = generate_content_stream_with_fallback(
+                gemini_client,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=chat_system_prompt,
                 ),
             )
-            for chunk in stream:
+            for chunk in stream_chunks:
                 last_chunk = chunk
                 chunk_text = getattr(chunk, "text", None)
                 if chunk_text:
@@ -558,12 +561,10 @@ def ocr(request: Request, file: UploadFile = File(...)):
         from google.genai import types
 
         try:
-            response = ocr_client.models.generate_content(
-                model=MODEL,
-                contents=[
-                    types.Part.from_bytes(data=data, mime_type=mime),
-                    OCR_PROMPT,
-                ],
+            response = generate_content_with_fallback(
+                ocr_client,
+                contents=[types.Part.from_bytes(data=data, mime_type=mime), OCR_PROMPT],
+                config=None,
             )
             extracted_text = sanitize_plain_text(response.text or "", max_len=6000)
         except Exception:
@@ -654,9 +655,23 @@ def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
     choices_raw = question.get("choices")
     answer_raw = question.get("answer")
 
-    if question_type not in ("mcq", "tf"):
+    if question_type not in ("mcq", "tf", "explain", "justify", "essay", "short"):
         return None
-    if requested_kind in ("mcq", "tf") and question_type != requested_kind:
+    if requested_kind not in ("mix", "all") and question_type != requested_kind:
+        return None
+    if question_type in ("explain", "justify", "essay", "short"):
+        question_answer = sanitize_plain_text(question.get("answer"), max_len=3000)
+        if not question_text or not question_answer:
+            return None
+        rubric = question.get("rubric", [])
+        if not isinstance(rubric, list):
+            rubric = []
+        return {
+            "type": question_type,
+            "q": question_text,
+            "answer": question_answer,
+            "rubric": [sanitize_plain_text(item, max_len=300) for item in rubric[:8] if sanitize_plain_text(item, max_len=300)],
+        }
         return None
     if not question_text:
         return None
@@ -720,6 +735,12 @@ def apply_question_reviews(
         ):
             continue
 
+        if question.get("type") in ("explain", "justify", "essay", "short"):
+            if review.get("answer_correct") is not True:
+                continue
+            verified.append(question)
+            continue
+
         answer = review.get("answer")
         choice_count = 2 if question.get("type") == "tf" else 4
         if isinstance(answer, bool) or not isinstance(answer, int) or answer not in range(choice_count):
@@ -747,7 +768,7 @@ def verify_exam_questions(
     from google.genai import types
 
     review_items = [
-        {"index": index, "type": q["type"], "question": q["q"], "choices": q["choices"]}
+        {"index": index, "type": q["type"], "question": q["q"], "choices": q.get("choices", []), "proposed_answer": q.get("answer", "")}
         for index, q in enumerate(questions)
     ]
     if context:
@@ -766,21 +787,20 @@ def verify_exam_questions(
 {reference}
 
 راجع كل سؤال على حدة. لا تثق في مفتاح الإجابة الأصلي؛ لم يتم إرساله لك عمدًا.
-تحقق بنفسك من الحقائق والحسابات والوحدات، ومن أن الاختيار الصحيح واحد فقط. إذا لم تستطع التحقق بثقة، ارفض السؤال بدل تمريره.
+تحقق بنفسك من الحقائق والحسابات والوحدات. في الاختيار من متعدد تحقق أن الاختيار الصحيح واحد فقط. في الأسئلة المقالية/علل/بما تفسر تحقق من صحة الإجابة النموذجية واكتمال عناصرها. إذا لم تستطع التحقق بثقة، ارفض السؤال بدل تمريره.
 احسب الإجابة الصحيحة بنفسك، وتأكد أن السؤال:
 1) مناسب فعلًا للصف المحدد، وليس منقولًا من مستوى ابتدائي أو إعدادي أدنى عندما يكون الصف ثانويًا.
 2) متعلق بالمادة المحددة.
 3) له إجابة واحدة واضحة وغير ملتبسة.
 إذا كان السؤال لا يطابق المستوى أو المادة أو كان ملتبسًا، ارفضه.
 أعد JSON فقط بالشكل التالي:
-{{"reviews":[{{"index":0,"grade_appropriate":true,"subject_relevant":true,"has_one_clear_answer":true,"answer":0}}]}}
+{{"reviews":[{{"index":0,"grade_appropriate":true,"subject_relevant":true,"has_one_clear_answer":true,"answer":0,"answer_correct":true}}]}}
 answer هو رقم الاختيار الصحيح بدءًا من صفر. في صح/غلط: 0 تعني صح و1 تعني غلط.
 الأسئلة:
 {json.dumps(review_items, ensure_ascii=False)}"""
 
-    response = get_client().models.generate_content(
-        model=MODEL,
-        contents=prompt,
+    response = generate_content_with_fallback(
+        get_client(), contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             temperature=0,
@@ -820,6 +840,11 @@ def make_batch(
 {{"questions":[{{"type":"mcq","q":"نص السؤال","choices":["أ","ب","ج","د"],"answer":0}}]}}
 - mcq: أربعة اختيارات واضحة ومختلفة، وanswer رقم الإجابة الصحيحة من 0 إلى 3.
 - tf: choices دائمًا ["صح","غلط"]، وanswer = 0 للصح أو 1 للغلط.
+- explain: سؤال بما تفسر، مع إجابة نموذجية وعناصر التصحيح في rubric.
+- justify: سؤال علل، مع إجابة نموذجية وعناصر التصحيح.
+- essay: سؤال مقالي، مع إجابة منظمة وعناصر تصحيح.
+- short: أكمل/اذكر/إجابة قصيرة مع إجابة نموذجية.
+- في الأنواع المقالية لا تضع اختيارات؛ أعد answer كنص واضح وrubric كمصفوفة عناصر.
 - مستوى الصعوبة مناسب تمامًا لطلاب {grade} وليس لأي صف آخر.
 - لا تستخدم أسئلة من صف ابتدائي أو إعدادي عند إعداد امتحان للمرحلة الثانوية.
 - لا تخلط بين الصف أو المادة أو الفصل الدراسي، ولا تضف موضوعات من خارج المرجع المطابق عند توفره.
@@ -828,9 +853,8 @@ def make_batch(
 - لا تضف شرحًا أو نصًا خارج JSON.
 - نص عادي بدون رموز تنسيق."""
 
-    response = get_client().models.generate_content(
-        model=MODEL,
-        contents=prompt,
+    response = generate_content_with_fallback(
+        get_client(), contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             temperature=0.5,

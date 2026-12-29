@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel, ConfigDict, Field
 
 from curriculum import retrieve_context
+from model_fallback import MODEL, generate_content_with_fallback
 from gemini_live import run_live_session
 from security import (
     ROOM_CODE_RE,
@@ -128,8 +129,8 @@ def _verify_teacher_response(
 {{"verified":false,"answer":"","board_actions_verified":false}}
 اكتب الإجابة النهائية بلغة الشرح المطلوبة ({language})، أو باللغتين إذا كانت اللغة both."""
     try:
-        response = client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        response = generate_content_with_fallback(
+            client,
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -289,7 +290,7 @@ async def teacher_reply(req: TeacherRequest, request: Request):
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise HTTPException(status_code=503, detail="مفتاح Gemini غير مضبوط على السيرفر.")
+        raise HTTPException(status_code=503, detail="خدمة المساعد الذكي غير مهيأة حاليًا.")
 
     grade = room["grade"]
     subject = room["subject"]
@@ -335,8 +336,8 @@ async def teacher_reply(req: TeacherRequest, request: Request):
         from google.genai import types
 
         client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        response = generate_content_with_fallback(
+            client,
             contents=wrap_untrusted_text("student_question", question, max_len=1500),
             config=types.GenerateContentConfig(
                 system_instruction=system_instruction,
@@ -346,7 +347,7 @@ async def teacher_reply(req: TeacherRequest, request: Request):
         )
         raw = (response.text or "").strip()
         if not raw:
-            raise ValueError("Empty Gemini response")
+            raise ValueError("Empty assistant response")
         answer, safe_actions = _parse_teacher_json(raw)
         answer, verified, board_actions_verified = _verify_teacher_response(
             client,

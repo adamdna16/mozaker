@@ -13,6 +13,7 @@ import curriculum
 import gemini_live
 import classroom
 import server
+import model_fallback
 from fastapi.testclient import TestClient
 
 PNG = bytes([137, 80, 78, 71, 13, 10, 26, 10]) + b"0" * 32
@@ -41,6 +42,36 @@ check("arabic normalization strips diacritics",
       curriculum.normalize_arabic("الْمُعَلِّمُ أَكْرَمَ") == "المعلم اكرم")
 check("exam supports Arabic, English, and bilingual output",
       set(server.RESPONSE_LANGUAGE_INSTRUCTIONS) == {"ar", "en", "both"})
+check("default model is the strongest allowlisted free-tier model",
+      model_fallback.MODEL == "gemini-helium")
+check("fallback candidates contain only allowlisted free models",
+      set(model_fallback.FALLBACK_MODELS).issubset(set(model_fallback.FREE_MODELS)))
+
+class FakeFallbackModels:
+    def __init__(self):
+        self.calls = []
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        if kwargs["model"] == "gemini-helium":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
+        return SimpleNamespace(text="fallback-ok")
+    def generate_content_stream(self, **kwargs):
+        self.calls.append("stream:" + kwargs["model"])
+        if kwargs["model"] == "gemini-helium":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
+        return iter([SimpleNamespace(text="stream-ok")])
+
+fake_models = FakeFallbackModels()
+fake_client = SimpleNamespace(models=fake_models)
+fallback_response = model_fallback.generate_content_with_fallback(fake_client, contents="test")
+check("text generation falls back after free-model quota error",
+      fallback_response.text == "fallback-ok"
+      and fake_models.calls[:2] == ["gemini-helium", "gemini-3.8-flash"])
+fake_models.calls.clear()
+stream_response = model_fallback.generate_content_stream_with_fallback(fake_client, contents="test")
+check("streaming generation falls back before exposing a partial answer",
+      len(stream_response) == 1 and stream_response[0].text == "stream-ok"
+      and fake_models.calls[:2] == ["stream:gemini-helium", "stream:gemini-3.8-flash"])
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
@@ -141,6 +172,24 @@ with TestClient(server.app) as c:
 
 check("valid MCQ is accepted", server.clean_question({"type": "mcq", "q": "سؤال", "choices": ["أ", "ب", "ج", "د"], "answer": 0}, "mcq") is not None)
 check("boolean MCQ answer is rejected", server.clean_question({"type": "mcq", "q": "سؤال", "choices": ["أ", "ب", "ج", "د"], "answer": True}, "mcq") is None)
+written_question = server.clean_question({
+    "type": "essay", "q": "اشرح الفكرة", "answer": "الإجابة النموذجية",
+    "rubric": ["العنصر الأول", "العنصر الثاني"],
+}, "essay")
+check("written essay question keeps model answer and grading rubric",
+      written_question is not None and written_question["answer"] == "الإجابة النموذجية"
+      and len(written_question["rubric"]) == 2)
+written_review = server.apply_question_reviews([written_question], [{
+    "index": 0, "grade_appropriate": True, "subject_relevant": True,
+    "has_one_clear_answer": True, "answer_correct": True,
+}])
+check("written essay passes only after independent answer verification",
+      len(written_review) == 1 and written_review[0]["type"] == "essay")
+rejected_written_review = server.apply_question_reviews([written_question], [{
+    "index": 0, "grade_appropriate": True, "subject_relevant": True,
+    "has_one_clear_answer": True, "answer_correct": False,
+}])
+check("unverified written answer is rejected", rejected_written_review == [])
 check("non-integer true/false answer is rejected", server.clean_question({"type": "tf", "q": "سؤال", "choices": ["صح", "غلط"], "answer": 0.5}, "tf") is None)
 check("JSON code fences are parsed", server.parse_json('```json\n{"questions": []}\n```') == {"questions": []})
 review_candidates = [

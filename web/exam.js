@@ -136,20 +136,44 @@ function render() {
   ol.replaceChildren();
   const key = [];
   let correctCount = 0;
+  let objectiveCount = 0;
+  let writtenCount = 0;
 
   questions.forEach((q, i) => {
     const li = document.createElement("li");
     const qDiv = document.createElement("div");
     qDiv.className = "q-text";
+    const written = ["explain", "justify", "essay", "short"].includes(q.type);
     qDiv.textContent = q.type === "tf" ? "ضع علامة (صح) أو (غلط): " + q.q : q.q;
     li.append(qDiv);
 
+    if (written) {
+      writtenCount++;
+      const answer = document.createElement("textarea");
+      answer.className = "written-answer";
+      answer.rows = q.type === "essay" ? 5 : 3;
+      answer.placeholder = q.type === "essay" ? "اكتب إجابتك في عناصر واضحة..." : "اكتب إجابتك هنا...";
+      answer.value = typeof userAnswers[i] === "string" ? userAnswers[i] : "";
+      answer.setAttribute("aria-label", "إجابتك عن السؤال " + (i + 1));
+      answer.addEventListener("input", () => { userAnswers[i] = answer.value; });
+      li.append(answer);
+      const label = document.createElement("p");
+      label.className = "manual-review-note";
+      label.textContent = quizGraded ? "هذا السؤال كتابي ويحتاج مراجعة يدوية." : "اكتب إجابتك، ثم اعرض نموذج الإجابة بعد الانتهاء.";
+      li.append(label);
+      const rubric = Array.isArray(q.rubric) && q.rubric.length ? " · عناصر التصحيح: " + q.rubric.join("؛ ") : "";
+      key.push((i + 1) + ") " + q.answer + rubric);
+      ol.append(li);
+      return;
+    }
+
+    objectiveCount++;
     const ch = document.createElement("div");
     ch.className = "ch-grid";
     const picked = userAnswers[i];
     if (quizGraded && picked === q.answer) correctCount++;
 
-    q.choices.forEach((choiceText, k) => {
+    (Array.isArray(q.choices) ? q.choices : []).forEach((choiceText, k) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "choice-btn";
@@ -172,11 +196,13 @@ function render() {
     key.push((i + 1) + ") " + (q.type === "tf" ? q.choices[q.answer] : LET[q.answer]));
   });
 
-  $("#keyList").textContent = key.join("   ·   ");
+  $("#keyList").textContent = key.join("\n\n");
   if (scoreBanner) {
     if (quizGraded) {
-      const pct = Math.round((correctCount / questions.length) * 100);
-      scoreBanner.textContent = `نتيجتك: ${correctCount} من ${questions.length} (${pct}%)`;
+      const pct = objectiveCount ? Math.round((correctCount / objectiveCount) * 100) : 0;
+      scoreBanner.textContent = objectiveCount
+        ? "نتيجتك في الأسئلة الموضوعية: " + correctCount + " من " + objectiveCount + " (" + pct + "%)." + (writtenCount ? " الأسئلة الكتابية (" + writtenCount + ") تحتاج مراجعة يدوية." : "")
+        : "الامتحان كتابي بالكامل؛ راجع إجاباتك باستخدام نموذج الإجابة وعناصر التصحيح.";
       scoreBanner.hidden = false;
     } else {
       scoreBanner.hidden = true;
@@ -249,7 +275,7 @@ $("#f")?.addEventListener("submit", async (e) => {
   const grade = gradeSelect?.value || "";
   const subject = subjectSelect?.value || "اللغة العربية";
   const term = termSelect?.value || "الترم الأول";
-  const kind = document.querySelector('input[name="kind"]:checked')?.value || "mcq";
+  const kind = $("#kindSelect")?.value || "mcq";
   const topic = ($("#topic")?.value || "").trim();
   const count = parseInt(countEl?.value || "0", 10);
 
@@ -318,7 +344,11 @@ $("#showKey")?.addEventListener("change", () => {
 });
 
 $("#gf")?.addEventListener("click", () => {
-  const data = questions.map((q) => ({ q: q.q, c: q.choices, a: q.answer }));
+  const data = questions.filter((q) => ["mcq", "tf"].includes(q.type) && Array.isArray(q.choices)).map((q) => ({ q: q.q, c: q.choices, a: q.answer }));
+  if (!data.length) {
+    $("#msg").textContent = "تصدير Google Form متاح حاليًا لأسئلة الاختيار والصح والغلط فقط؛ الأسئلة الكتابية تُراجع يدويًا.";
+    return;
+  }
   const code = `function createExam() {
   const form = FormApp.create(${JSON.stringify("امتحان: " + title)});
   form.setIsQuiz(true);
