@@ -1,45 +1,236 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>الفصل الذكي | مُذاكِر</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="classroom.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101521">
+  <title>مُذاكِر | الفصل والسبورة المباشرة</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23101521'/%3E%3Ctext x='32' y='45' font-size='40' text-anchor='middle' fill='%23d9b15f'%3Eم%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="classroom.css">
 </head>
-<body>
-<header><a href="/">مُذاكِر</a><span>الفصل الذكي AI</span><a href="/">العودة للرئيسية</a></header>
-<main>
-<section id="entry" class="panel">
-<div class="eyebrow">مدرس ذكي · حصة فردية</div><h1>مدرسك الذكي بالصوت والسبورة</h1>
-<p>أنشئ حصة خاصة بك. اتكلم مع مدرس مُذاكِر، أنهِ سؤالك بزر واضح، وسيبدأ المدرس في الإجابة. لا توجد مكالمات أو اتصالات بين الطلاب.</p>
-<label>اسم العرض<input id="name" maxlength="30" placeholder="اسم العرض"></label>
-<label>الصف الدراسي<select id="grade"><option value="">اختار الصف الدراسي</option></select></label>
-<div class="actions"><button id="create">ابدأ حصة جديدة</button><div class="join"><input id="code" maxlength="6" placeholder="كود الحصة" aria-label="كود الحصة"><button id="join">دخول</button></div></div>
-<p id="entryStatus" class="status" role="status"></p>
-</section>
-<section id="classroom" hidden>
-<div class="roomtop panel"><div><span class="eyebrow">حصتك الخاصة</span><h2>كود الحصة: <b id="roomCode"></b></h2><small id="roomGrade"></small></div><button id="copyCode" class="secondary">نسخ الكود</button></div>
-<div class="layout">
-<section class="panel boardpanel">
-<div class="panelhead"><div><h2>سبورة الشرح</h2><small>ارسم أو اكتب على السبورة أثناء المذاكرة.</small></div><div class="tools"><input id="penColor" type="color" value="#244a9b" aria-label="لون القلم"><button id="clearBoard" class="secondary">مسح السبورة</button></div></div>
-<canvas id="board" aria-label="سبورة تفاعلية"></canvas>
-</section>
-<aside class="side">
-<section class="panel teacher">
-<div class="teachericon">م</div><div><b>مدرس مُذاكِر AI</b><small id="teacherState">جاهز يسمع سؤالك لما تضغط ابدأ التسجيل.</small></div>
-<div id="teacherAnswer" class="answer" aria-live="polite">أهلًا بك! ابدأ بسؤالك، وبعد ما تخلص اضغط «انتهيت» عشان أجاوبك.</div>
-<div class="voice-controls"><button id="startVoice" type="button">🎙️ ابدأ التسجيل</button><button id="finishVoice" type="button" class="secondary" disabled>انتهيت</button></div>
-<div id="transcript" class="transcript" aria-live="polite">الكلام اللي هيتعرف عليه المتصفح هيظهر هنا.</div>
-<form id="askForm"><input id="question" maxlength="1500" placeholder="أو اكتب سؤالك هنا..." required><button>إرسال</button></form>
-<button id="speak" class="secondary full" type="button">🔊 إعادة قراءة الإجابة</button>
-<button id="stopTeacher" class="secondary full" type="button">إيقاف الصوت</button>
-<p class="privacy-note">الميكروفون يعمل فقط بعد ضغطك على «ابدأ التسجيل»، ويتوقف عند «انتهيت». تحويل الصوت إلى نص يعتمد على دعم المتصفح.</p>
-</section>
-</aside>
-</div>
-<p id="roomStatus" class="status" role="status"></p>
-</section>
-</main>
-<script src="classroom.js"></script>
-</body></html>
+<body class="classroom-page">
+  <!-- شاشة إعداد الحصة -->
+  <div id="entryScreen" class="entry-shell">
+    <header class="entry-nav">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">م</span>
+        <span>مُذاكِر</span>
+      </a>
+      <div class="nav-right">
+        <span class="themes" role="group" aria-label="الألوان">
+          <button class="sw" type="button" data-t="gold" style="--c:#d9b15f" aria-label="ذهبي" aria-pressed="true"></button>
+          <button class="sw" type="button" data-t="violet" style="--c:#b794f4" aria-label="بنفسجي" aria-pressed="false"></button>
+          <button class="sw" type="button" data-t="red" style="--c:#e06c65" aria-label="أحمر" aria-pressed="false"></button>
+          <button class="sw" type="button" data-t="green" style="--c:#1f6f4a" aria-label="فاتح" aria-pressed="false"></button>
+        </span>
+        <a class="btn btn-ghost btn-sm" href="chat.html">الشات</a>
+        <a class="btn btn-outline btn-sm" href="exam.html">الامتحانات</a>
+      </div>
+    </header>
+
+    <main class="entry-grid">
+      <section class="entry-intro">
+        <span class="badge badge-live">Gemini Live · بالعرض</span>
+        <h1>فصلك الخاص مع<br>مدرّس بسبورة حية.</h1>
+        <p>حصة فردية لطالب واحد: اتكلم بالصوت في أي وقت، قاطع المدرس لو عايز يعيد خطوة، وشوفه بيكتب المعادلات ويرسم البطاقات والأسهم على السبورة قدامك.</p>
+        <div class="entry-points">
+          <div>
+            <strong>صوت مباشر ثنائي الاتجاه</strong>
+            <span>تسمع رد المدرس لحظيًا عبر Gemini Live وتقدر تقاطعه طبيعي.</span>
+          </div>
+          <div>
+            <strong>سبورة يكتب ويرسم عليها المدرس</strong>
+            <span>عناوين، بطاقات خطوات، دوائر، أسهم، ومعادلات بدون تداخل.</span>
+          </div>
+          <div>
+            <strong>خصوصية كاملة</strong>
+            <span>غرفة برمز سري خاص، والميكروفون لا يعمل إلا بعد ضغطك.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="entry-card">
+        <h2>إعداد الحصة</h2>
+        <div class="form-grid">
+          <label class="field field-full">اسم العرض
+            <input id="name" maxlength="30" placeholder="مثلاً: يوسف" autocomplete="off">
+          </label>
+          <label class="field">الصف الدراسي
+            <select id="grade"><option value="">اختر الصف الدراسي</option></select>
+          </label>
+          <label class="field">الفصل الدراسي
+            <select id="term">
+              <option value="الترم الأول">الترم الأول</option>
+              <option value="الترم الثاني">الترم الثاني</option>
+            </select>
+          </label>
+          <label class="field field-full">المادة الدراسية
+            <select id="subject"><option value="اللغة العربية">اللغة العربية</option></select>
+          </label>
+          <label class="field field-full">موضوع الدرس (اختياري)
+            <input id="lesson" maxlength="120" placeholder="مثلاً: حل معادلات الدرجة الأولى أو كان وأخواتها" autocomplete="off">
+          </label>
+        </div>
+
+        <div class="entry-actions">
+          <button class="btn" id="createBtn" type="button">ابدأ حصة جديدة</button>
+          <div class="join-box">
+            <input id="joinCode" maxlength="6" placeholder="كود الغرفة" aria-label="كود الغرفة">
+            <button class="btn btn-ghost" id="joinBtn" type="button">دخول</button>
+          </div>
+        </div>
+        <p class="entry-status" id="entryStatus" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+  </div>
+
+  <!-- شاشة الفصل التفاعلي بالعرض -->
+  <div id="classroomScreen" class="studio-shell" hidden>
+    <header class="studio-top">
+      <div class="studio-brand">
+        <a class="brand" href="index.html">
+          <span class="brand-mark">م</span>
+          <span>مُذاكِر</span>
+        </a>
+        <span class="badge badge-live" id="liveBadge">جاهز للبدء</span>
+        <span class="meta-pill" id="roomMeta"></span>
+      </div>
+
+      <div class="studio-controls">
+        <button class="code-chip" id="copyCode" type="button" title="نسخ كود الحصة">
+          كود الحصة: <b id="roomCode"></b>
+        </button>
+        <span class="themes top-themes" role="group" aria-label="الألوان">
+          <button class="sw" type="button" data-t="gold" style="--c:#d9b15f" aria-label="ذهبي" aria-pressed="true"></button>
+          <button class="sw" type="button" data-t="violet" style="--c:#b794f4" aria-label="بنفسجي" aria-pressed="false"></button>
+          <button class="sw" type="button" data-t="red" style="--c:#e06c65" aria-label="أحمر" aria-pressed="false"></button>
+          <button class="sw" type="button" data-t="green" style="--c:#1f6f4a" aria-label="فاتح" aria-pressed="false"></button>
+        </span>
+        <button class="btn btn-ghost btn-sm" id="leaveBtn" type="button">خروج</button>
+      </div>
+    </header>
+
+    <div class="rotate-tip" id="rotateTip" hidden>
+      <span>لفّ جهازك بالعرض عشان السبورة تبقى أوسع وأوضح.</span>
+      <button type="button" id="dismissTip" aria-label="إخفاء">✕</button>
+    </div>
+
+    <main class="studio-stage">
+      <!-- السبورة الواسعة -->
+      <section class="board-area" aria-label="السبورة التفاعلية">
+        <div class="board-toolbar">
+          <div class="tb-group" role="group" aria-label="أدوات الرسم">
+            <button class="tb-btn active" type="button" data-tool="pen" title="قلم">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              قلم
+            </button>
+            <button class="tb-btn" type="button" data-tool="highlighter" title="تمييز">
+              <svg class="ic" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
+              تمييز
+            </button>
+            <button class="tb-btn" type="button" data-tool="eraser" title="ممحاة">
+              <svg class="ic" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/></svg>
+              ممحاة
+            </button>
+          </div>
+
+          <div class="tb-group tb-colors" role="group" aria-label="الألوان">
+            <button class="c-dot active" type="button" data-color="#1d3557" style="--dc:#1d3557" aria-label="كحلي"></button>
+            <button class="c-dot" type="button" data-color="#2563eb" style="--dc:#2563eb" aria-label="أزرق"></button>
+            <button class="c-dot" type="button" data-color="#0f766e" style="--dc:#0f766e" aria-label="تركواز"></button>
+            <button class="c-dot" type="button" data-color="#c0392b" style="--dc:#c0392b" aria-label="أحمر"></button>
+            <button class="c-dot" type="button" data-color="#b45309" style="--dc:#b45309" aria-label="ذهبي"></button>
+            <button class="c-dot" type="button" data-color="#6d28d9" style="--dc:#6d28d9" aria-label="بنفسجي"></button>
+            <input id="penColor" type="color" value="#1d3557" aria-label="لون مخصص">
+          </div>
+
+          <label class="tb-width" title="سُمك القلم">
+            <input id="penWidth" type="range" min="2" max="14" value="3">
+          </label>
+
+          <div class="tb-group">
+            <select id="boardBg" class="tb-select" aria-label="خلفية السبورة">
+              <option value="grid">شبكية</option>
+              <option value="lined">مسطّرة</option>
+              <option value="plain">بيضاء</option>
+              <option value="chalk">داكنة</option>
+            </select>
+            <button class="tb-btn icon-only" type="button" id="undoBtn" title="تراجع" aria-label="تراجع">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+            </button>
+            <button class="tb-btn icon-only" type="button" id="redoBtn" title="إعادة" aria-label="إعادة">
+              <svg class="ic" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+            </button>
+            <button class="tb-btn" type="button" id="saveBoardBtn" title="حفظ كصورة PNG">حفظ</button>
+            <button class="tb-btn danger" type="button" id="clearBoardBtn" title="مسح السبورة">مسح</button>
+          </div>
+        </div>
+
+        <div class="board-surface bg-grid" id="boardSurface">
+          <canvas id="board" aria-label="سبورة الشرح"></canvas>
+          <div class="ai-draw-pill" id="aiDrawPill" hidden>
+            <i></i> المدرس يكتب على السبورة...
+          </div>
+        </div>
+      </section>
+
+      <!-- لوحة المدرس المباشر الجانبية -->
+      <aside class="teacher-dock" aria-label="المدرس الذكي">
+        <div class="orb-panel">
+          <div class="orb-wrap" id="orbWrap">
+            <div class="voice-orb" id="voiceOrb">م</div>
+          </div>
+          <div class="orb-info">
+            <strong id="teacherTitle">مدرس مُذاكِر</strong>
+            <span id="teacherState">ابدأ الحصة المباشرة أو اكتب سؤالك</span>
+            <div class="wave-bars" id="waveBars" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="live-controls">
+          <button class="btn" id="startLiveBtn" type="button">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            ابدأ الحصة المباشرة
+          </button>
+          <div class="live-sub" id="liveSubControls" hidden>
+            <button class="btn btn-ghost btn-sm" id="muteBtn" type="button">كتم الصوت</button>
+            <button class="btn btn-outline btn-sm" id="stopLiveBtn" type="button">إنهاء Live</button>
+          </div>
+        </div>
+
+        <div class="sources-strip" id="sourcesStrip" hidden></div>
+
+        <div class="feed-scroll" id="feedScroll" aria-live="polite">
+          <div class="feed-msg teacher">
+            <span class="feed-who">المدرس</span>
+            <p>أهلًا بك. افتح الحصة المباشرة عشان نتكلم بالصوت وأكتب لك وأرسم على السبورة قدامك، أو اكتب سؤالك تحت.</p>
+          </div>
+        </div>
+
+        <div class="dock-bottom">
+          <form class="ask-form" id="askForm">
+            <input id="questionInput" maxlength="1500" placeholder="اكتب سؤالك للمدرس..." autocomplete="off">
+            <button class="btn btn-sm" id="askSendBtn" type="submit">إرسال</button>
+          </form>
+          <div class="dock-mini-actions">
+            <button class="mini-btn" id="speakBtn" type="button">قراءة آخر إجابة</button>
+            <button class="mini-btn" id="stopAudioBtn" type="button">إيقاف الصوت</button>
+            <span class="room-status" id="roomStatus"></span>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="theme.js"></script>
+  <script src="classroom.js"></script>
+</body>
+</html>

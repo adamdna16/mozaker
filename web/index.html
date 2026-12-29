@@ -3,62 +3,162 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#0b1224">
-  <title>مُذاكِر | مساحة مذاكرتك الذكية</title>
-  <meta name="description" content="مُذاكِر: اسأل، افهم، اختبر نفسك، وتعلّم مع مدرسك الذكي.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%230b1224'/%3E%3Ctext x='32' y='45' font-size='42' text-anchor='middle' fill='%237ce0c3'%3Eم%3C/text%3E%3C/svg%3E">
+  <meta name="theme-color" content="#101521">
+  <title>مُذاكِر | اسأل، افهم، وجرّب نفسك</title>
+  <meta name="description" content="مُذاكِر مساحة مذاكرة للطلاب في مصر: مدرس صوتي مباشر بسبورة تفاعلية بالعرض، شات تعليمي مع قراءة الصور، وصانع امتحانات.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23101521'/%3E%3Ctext x='32' y='45' font-size='40' text-anchor='middle' fill='%23d9b15f'%3Eم%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="home">
   <div class="home-shell">
     <header class="home-nav">
-      <a class="brand" href="/" aria-label="مُذاكِر - الرئيسية"><span class="brand-mark">م</span><span>مُذاكِر</span></a>
-      <nav aria-label="التنقل الرئيسي">
+      <a class="brand" href="/" aria-label="مُذاكِر - الرئيسية">
+        <span class="brand-mark">م</span>
+        <span>مُذاكِر</span>
+      </a>
+      <nav aria-label="التنقل">
         <a href="#tools">الأدوات</a>
-        <a href="#how">طريقة الاستخدام</a>
+        <a href="#how">إزاي تستخدمه</a>
       </nav>
-      <a class="nav-cta" href="chat.html">ابدأ المذاكرة <span aria-hidden="true">←</span></a>
+      <div class="nav-right">
+        <span class="themes" role="group" aria-label="الألوان">
+          <button class="sw" type="button" data-t="gold" style="--c:#d9b15f" aria-label="ذهبي" aria-pressed="true"></button>
+          <button class="sw" type="button" data-t="violet" style="--c:#b794f4" aria-label="بنفسجي" aria-pressed="false"></button>
+          <button class="sw" type="button" data-t="red" style="--c:#e06c65" aria-label="أحمر" aria-pressed="false"></button>
+          <button class="sw" type="button" data-t="green" style="--c:#1f6f4a" aria-label="فاتح" aria-pressed="false"></button>
+        </span>
+        <a class="btn btn-sm" href="classroom.html">ادخل الفصل</a>
+      </div>
     </header>
 
     <main>
-      <section class="home-hero">
+      <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow"><i></i> مساحة مذاكرة أذكى</span>
-          <h1>افهمها.<br><em>مش بس احفظها.</em></h1>
-          <p>اسأل عن اللي واقف معاك، خُد شرح مرتب، وبعدها اختبر فهمك. كل أدوات مذاكرتك في مكان واحد.</p>
+          <span class="hero-kicker">للطلاب من أولى ابتدائي لحد تالتة ثانوي</span>
+          <h1>افهم الدرس صح.<br><span>مش بس تحفظه.</span></h1>
+          <p>مُذاكِر بيجمعلك مدرس ذكي يتكلم معاك ويكتب على السبورة قدامك خطوة بخطوة، وشات سريع يجاوب أسئلتك ويقرأ صور المسائل، وامتحانات تتدرب عليها قبل الاختبار.</p>
           <div class="hero-actions">
-            <a class="primary-action" href="chat.html">ابدأ محادثة <span>←</span></a>
-            <a class="quiet-action" href="classroom.html">جرّب المدرس الصوتي <span>↗</span></a>
+            <a class="btn" href="classroom.html">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              الفصل والسبورة المباشرة
+            </a>
+            <a class="btn btn-ghost" href="chat.html">افتح الشات</a>
+            <a class="btn btn-outline" href="exam.html">اعمل امتحان</a>
           </div>
-          <div class="hero-note"><span class="status-pulse"></span> مساعدك الدراسي جاهز لما تحتاجه</div>
+          <div class="hero-footnote">
+            <span>حصة فردية خاصة بطالب واحد</span>
+            <span>منهج 2026–2027</span>
+            <span>الميكروفون لا يعمل إلا بضغطتك</span>
+          </div>
         </div>
-        <div class="hero-art" aria-hidden="true">
-          <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
-          <div class="book-card"><div class="book-top"><span>مُذاكِر</span><span>✦</span></div><div class="book-lines"><b></b><i></i><i></i><i></i></div><div class="book-foot">اسأل • افهم • اتدرّب</div></div>
-          <div class="float-chip chip-one">✦ شرح مبسّط</div><div class="float-chip chip-two">✓ خطوة بخطوة</div>
-          <div class="spark spark-one">✧</div><div class="spark spark-two">✳</div>
+
+        <div class="board-mockup" aria-hidden="true">
+          <div class="mockup-head">
+            <span>الرياضيات · الصف الأول الإعدادي</span>
+            <span class="badge badge-live">Live</span>
+          </div>
+          <div class="mockup-body">
+            <div class="mockup-canvas">
+              <div class="mc-heading">حل معادلة من الدرجة الأولى</div>
+              <div class="mc-eq">2x + 4 = 12</div>
+              <div class="mc-step">نطرح 4 من الطرفين</div>
+              <div class="mc-eq">2x = 8</div>
+              <div class="mc-box">x = 4</div>
+            </div>
+            <div class="mockup-dock">
+              <div class="md-teacher">
+                <span class="md-avatar">م</span>
+                <div>
+                  <strong>مدرس مُذاكِر</strong>
+                  <small>يتحدث الآن</small>
+                </div>
+              </div>
+              <div class="md-line">«بص معايا: عشان نسيب x لوحدها، هنشيل الـ 4 من الطرفين وبعدين نقسم على 2.»</div>
+              <div class="md-bars"><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section class="tools-section" id="tools">
-        <div class="section-heading"><div><span class="eyebrow">كل اللي تحتاجه</span><h2>اختار طريقة مذاكرتك</h2></div><p>ابدأ بالأداة المناسبة، وكمل بطريقتك.</p></div>
+      <section class="home-section" id="tools">
+        <div class="sec-head">
+          <h2>الأدوات</h2>
+          <p>اختار اللي يناسب درسك النهاردة — سواء شرح مباشر، سؤال سريع، أو تدريب بامتحان.</p>
+        </div>
         <div class="tool-grid">
-          <a class="tool-card featured" href="chat.html"><span class="tool-icon">✧</span><span class="tool-tag">الأكثر استخدامًا</span><h3>محادثة مُذاكِر</h3><p>اسأل في أي درس، وارفع صورة سؤال، وخد شرحًا واضحًا.</p><span class="card-link">ابدأ المحادثة <b>←</b></span></a>
-          <a class="tool-card" href="classroom.html"><span class="tool-icon">▱</span><h3>الفصل الذكي</h3><p>حصة فردية مع مدرس AI، صوت وسبورة للشرح التفاعلي.</p><span class="card-link">ادخل الفصل <b>←</b></span></a>
-          <a class="tool-card" href="exam.html"><span class="tool-icon">✓</span><h3>صانع الامتحانات</h3><p>جهّز امتحانًا على موضوعك، واطبعه أو احفظه PDF.</p><span class="card-link">اعمل امتحان <b>←</b></span></a>
+          <a class="tool-card featured" href="classroom.html">
+            <div class="tool-top">
+              <span class="tool-icon">
+                <svg class="ic" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 9h6M7 13h4"/></svg>
+              </span>
+              <span class="badge badge-live">Gemini Live</span>
+            </div>
+            <h3>الفصل الذكي والسبورة</h3>
+            <p>واجهة بالعرض فيها سبورة كبيرة يكتب ويرسم عليها المدرس وهو بيتكلم معاك صوت مباشرة، ومعاك قلم وممحاة وحفظ كصورة.</p>
+            <span class="tool-cta">ادخل الحصة <span>←</span></span>
+          </a>
+
+          <a class="tool-card" href="chat.html">
+            <div class="tool-top">
+              <span class="tool-icon">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              </span>
+            </div>
+            <h3>محادثة مُذاكِر</h3>
+            <p>اكتب سؤالك أو ارفع صورة المسألة عشان يستخرج النص ويشرحلك خطوة بخطوة. كل محادثاتك محفوظة على جهازك.</p>
+            <span class="tool-cta">ابدأ محادثة <span>←</span></span>
+          </a>
+
+          <a class="tool-card" href="exam.html">
+            <div class="tool-top">
+              <span class="tool-icon">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              </span>
+            </div>
+            <h3>صانع الامتحانات</h3>
+            <p>اختار الصف والمادة والترم ونوع الأسئلة. تقدر تحل الامتحان مباشرة وتشوف درجتك، أو تطبعه PDF أو تصدّره لـ Google Form.</p>
+            <span class="tool-cta">جهّز امتحان <span>←</span></span>
+          </a>
         </div>
       </section>
 
-      <section class="how-section" id="how">
-        <div class="section-heading"><div><span class="eyebrow">ببساطة</span><h2>ثلاث خطوات للمذاكرة</h2></div></div>
-        <div class="steps"><article><span>01</span><div><h3>اسأل</h3><p>اكتب سؤالك أو ارفع صورة للمسألة.</p></div></article><article><span>02</span><div><h3>افهم</h3><p>اقرأ الشرح خطوة بخطوة واطلب مثالًا لو احتجت.</p></div></article><article><span>03</span><div><h3>اتدرّب</h3><p>اختبر فهمك بأسئلة وامتحانات جديدة.</p></div></article></div>
+      <section class="home-section" id="how">
+        <div class="sec-head">
+          <h2>إزاي تذاكر عليه</h2>
+        </div>
+        <div class="notes-grid">
+          <article class="note-item">
+            <span class="note-num">٠١</span>
+            <h3>اسأل بطريقتك</h3>
+            <p>اكتب السؤال، صوّره وارفعه، أو افتح الصوت في الفصل المباشر.</p>
+          </article>
+          <article class="note-item">
+            <span class="note-num">٠٢</span>
+            <h3>افهم الخطوات</h3>
+            <p>تابع الشرح المرتب على السبورة، وقاطع المدرس لو في خطوة محتاجة إعادة.</p>
+          </article>
+          <article class="note-item">
+            <span class="note-num">٠٣</span>
+            <h3>راجع بامتحان</h3>
+            <p>اختبر نفسك على نفس الدرس، وراجع أي سؤال صعب مع كتابك أو معلمك.</p>
+          </article>
+        </div>
       </section>
     </main>
-    <footer class="home-footer"><a class="brand" href="/"><span class="brand-mark">م</span><span>مُذاكِر</span></a><p>أداة تساعدك على الفهم والتدريب — وراجع دائمًا إجاباتك مع مصادرك الدراسية.</p><span>نسخة تجريبية</span></footer>
+
+    <footer class="home-footer">
+      <a class="brand" href="/">
+        <span class="brand-mark">م</span>
+        <span>مُذاكِر</span>
+      </a>
+      <p>أداة مساعدة للمذاكرة من تطوير Adam². راجع المعلومات دائمًا من كتابك المدرسي أو معلمك.</p>
+      <span class="badge">v3.0</span>
+    </footer>
   </div>
+
   <script src="theme.js"></script>
 </body>
 </html>
