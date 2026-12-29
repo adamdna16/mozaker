@@ -7,6 +7,8 @@ const API_URL = pickApi();
 const $ = (s) => document.querySelector(s);
 const gradeSelect = $("#gradeSelect");
 const subjectSelect = $("#subjectSelect");
+const trackSelect = $("#trackSelect");
+const trackField = $("#trackField");
 const termSelect = $("#termSelect");
 const sourceNotice = $("#sourceNotice");
 const msg = $("#msg");
@@ -40,7 +42,12 @@ function updateSubjects() {
   if (!subjectSelect) return;
   const gName = gradeSelect?.value || "";
   const entry = catalogGrades.find((g) => (typeof g === "object" ? g.name : g) === gName);
-  const subjects = entry?.subjects || ["اللغة العربية"];
+  const isThird = gName === "الصف الثالث الثانوي";
+  if (trackField) trackField.hidden = !isThird;
+  const trackName = trackSelect?.value || "علمي علوم";
+  const subjects = isThird && entry?.tracks?.[trackName]
+    ? entry.tracks[trackName]
+    : (entry?.subjects || ["اللغة العربية"]);
   subjectSelect.replaceChildren();
   subjects.forEach((subj) => {
     const opt = document.createElement("option");
@@ -212,6 +219,7 @@ async function poll(id) {
 }
 
 gradeSelect?.addEventListener("change", updateSubjects);
+trackSelect?.addEventListener("change", updateSubjects);
 subjectSelect?.addEventListener("change", updateSourceNotice);
 
 $("#f")?.addEventListener("submit", async (e) => {
@@ -220,6 +228,7 @@ $("#f")?.addEventListener("submit", async (e) => {
   const subject = subjectSelect?.value || "اللغة العربية";
   const term = termSelect?.value || "الترم الأول";
   const kind = document.querySelector('input[name="kind"]:checked')?.value || "mcq";
+  const track = grade === "الصف الثالث الثانوي" ? (trackSelect?.value || "") : null;
   const topic = ($("#topic")?.value || "").trim();
   const count = parseInt(countEl?.value || "0", 10);
 
@@ -246,13 +255,13 @@ $("#f")?.addEventListener("submit", async (e) => {
     const r = await fetch(API_URL + "/exam/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ grade, subject, term, topic, count: Math.min(count, 20), kind }),
+      body: JSON.stringify({ grade, subject, term, topic, count: Math.min(count, 20), kind, track }),
     });
     if (!r.ok) throw new Error(await apiError(r, "حصل خطأ في السيرفر. حاول تاني بعد شوية."));
     const d = await r.json();
     if (!d.id) throw new Error("رد السيرفر غير مفهوم. حاول تاني.");
     groundedFlag = Boolean(d.grounded);
-    title = `${subject} — ${grade} (${term})${topic ? " - " + topic : ""}`;
+    title = `${subject} — ${grade}${track ? " — " + track : ""} (${term})${topic ? " - " + topic : ""}`;
     await poll(d.id);
   } catch (err) {
     msg.textContent = err.message || "حصل خطأ.";
