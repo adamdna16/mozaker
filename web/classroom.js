@@ -148,6 +148,7 @@
 
   /* ===== Catalog Loading ===== */
   let catalogState = "loading";
+  let responseLanguageTouched = false;
 
   function setCatalogControls(enabled) {
     $("grade").disabled = !enabled;
@@ -202,11 +203,26 @@
       return;
     }
     sel.add(new Option("اختر المادة", ""));
-    subjects.forEach((subject) => sel.add(new Option(subject, subject)));
+    const subjectLabels = {
+      "الرياضيات": "الرياضيات / Mathematics",
+      "العلوم": "العلوم / Science",
+      "الفيزياء": "الفيزياء / Physics",
+      "الكيمياء": "الكيمياء / Chemistry",
+      "الأحياء": "الأحياء / Biology",
+    };
+    subjects.forEach((subject) => {
+      sel.add(new Option(subjectLabels[subject] || subject, subject));
+    });
     sel.disabled = false;
+    if (!responseLanguageTouched) {
+      $("responseLanguage").value = ["الرياضيات", "العلوم"].includes(sel.value) ? "both" : "ar";
+    }
   }
 
   $("grade").addEventListener("change", updateSubjects);
+  $("responseLanguage").addEventListener("change", () => {
+    responseLanguageTouched = true;
+  });
 
   /* ===== Room Create / Leave ===== */
   function readProfile() {
@@ -215,13 +231,14 @@
     const subject = $("subject").value;
     const term = $("term").value;
     const lesson = $("lesson").value.trim();
+    const response_language = $("responseLanguage").value || "ar";
     if (catalogState !== "ready") {
       throw new Error("قائمة الصفوف والمواد غير جاهزة. حدّث الصفحة وحاول مرة أخرى.");
     }
     if (!name || !grade || !subject) {
       throw new Error("اكتب اسم العرض واختر الصف والمادة أولًا.");
     }
-    return { name, grade, subject, term, lesson };
+    return { name, grade, subject, term, lesson, response_language };
   }
 
   function enterRoom(data, profile) {
