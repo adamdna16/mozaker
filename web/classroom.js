@@ -153,7 +153,6 @@
     $("grade").disabled = !enabled;
     $("subject").disabled = !enabled || !$("grade").value;
     $("createBtn").disabled = !enabled;
-    $("joinBtn").disabled = !enabled;
   }
 
   async function loadCatalog() {
@@ -209,7 +208,7 @@
 
   $("grade").addEventListener("change", updateSubjects);
 
-  /* ===== Room Create / Join / Leave ===== */
+  /* ===== Room Create / Leave ===== */
   function readProfile() {
     const name = $("name").value.trim();
     const grade = $("grade").value;
@@ -250,19 +249,6 @@
       setStatus("entryStatus", "جارٍ تجهيز حصتك الخاصة...");
       const profile = readProfile();
       const data = await api("/classroom/create", profile);
-      enterRoom(data, profile);
-    } catch (err) {
-      setStatus("entryStatus", err.message);
-    }
-  });
-
-  $("joinBtn").addEventListener("click", async () => {
-    try {
-      const profile = readProfile();
-      const code = $("joinCode").value.trim().toUpperCase();
-      if (code.length !== 6) throw new Error("أدخل كود غرفة مكون من 6 أحرف/أرقام.");
-      setStatus("entryStatus", "جارٍ الدخول للحصة...");
-      const data = await api("/classroom/join", { ...profile, code });
       enterRoom(data, profile);
     } catch (err) {
       setStatus("entryStatus", err.message);

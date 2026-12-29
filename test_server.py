@@ -152,5 +152,9 @@ with TestClient(server.app) as c:
     check("422 body uses 'detail' list",
           isinstance(c.post("/exam/start", json={"grade": "x", "count": 99}).json()["detail"], list))
 
+    room = c.post("/classroom/create", json={"name": "a", "grade": "الصف الرابع الابتدائي"}).json()
+    r = c.post("/classroom/join", json={"name": "b", "grade": "الصف الرابع الابتدائي", "code": room["code"]})
+    check("room code alone does not return a token", r.status_code in (404, 405) and "token" not in r.text)
+
 print("\n%d/%d passed" % (sum(1 for _, ok in results if ok), len(results)))
 sys.exit(0 if all(ok for _, ok in results) else 1)

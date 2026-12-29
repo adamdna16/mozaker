@@ -71,10 +71,6 @@ class RoomRequest(BaseModel):
     lesson: str = Field(default="", max_length=120)
 
 
-class JoinRequest(RoomRequest):
-    code: str = Field(min_length=6, max_length=6)
-
-
 class TeacherRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(min_length=6, max_length=6)
@@ -199,35 +195,7 @@ def create_room(req: RoomRequest, request: Request):
 
 @router.post("/classroom/join")
 def join_room(req: JoinRequest, request: Request):
-    _limiter.enforce(
-        "classroom_join",
-        safe_client_ip(request),
-        20,
-        60,
-        "محاولات دخول كثيرة. انتظر قليلًا ثم حاول مرة أخرى.",
-    )
-    room = get_room(req.code)
-    subject = sanitize_plain_text(req.subject, max_len=100)
-    if req.grade != room["grade"] or subject != room["subject"] or req.term != room["term"]:
-        raise HTTPException(status_code=400, detail="لازم تختار نفس الصف والمادة والفصل الدراسي المحدد للحصة.")
-    with ROOMS_LOCK:
-        if len(room["members"]) >= MAX_ROOM_SIZE:
-            raise HTTPException(status_code=409, detail="الجلسة مستخدمة بالفعل. كل حصة مخصصة لطالب واحد.")
-        # Issue/verify room token only if provided or rotate if room has no active member.
-        token = room["token"]
-    return {
-        "code": room["code"],
-        "token": token,
-        "grade": room["grade"],
-        "subject": room["subject"],
-        "term": room["term"],
-        "lesson": room.get("lesson", ""),
-        "live_enabled": bool(os.getenv("GEMINI_API_KEY")),
-    }
-
-
-@router.post("/classroom/teacher")
-async def teacher_reply(req: TeacherRequest, request: Request):
+ est: Request):
     room = get_room(req.code)
     provided_token = _extract_token(request, req.token)
     if not verify_secret_token(room["token"], provided_token):
