@@ -106,6 +106,8 @@ with TestClient(server.app) as c:
     check("chat without key -> 503", r.status_code == 503)
     r = c.post("/chat_stream", json={"message": "hi", "unexpected_field": 1})
     check("extra JSON fields rejected -> 422", r.status_code == 422)
+    r = c.post("/chat_stream", json={"message": "hi", "response_language": "invalid"})
+    check("unsupported chat response language is rejected", r.status_code == 400)
     r = c.post("/exam/start", json={"grade": "الصف الأول الابتدائي", "subject": "الرياضيات", "term": "الترم الأول", "count": 3, "kind": "mcq"})
     check("exam start without key -> 503 with detail", r.status_code == 503 and "detail" in r.json())
     r = c.post("/exam/start", json={"grade": "الصف الأول الابتدائي", "subject": "الرياضيات", "term": "الترم الأول", "count": 3, "kind": "mcq", "response_language": "invalid"})
