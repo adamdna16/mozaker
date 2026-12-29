@@ -193,9 +193,8 @@ def create_room(req: RoomRequest, request: Request):
     }
 
 
-@router.post("/classroom/join")
-def join_room(req: JoinRequest, request: Request):
- est: Request):
+@router.post("/classroom/teacher")
+async def teacher_reply(req: TeacherRequest, request: Request):
     room = get_room(req.code)
     provided_token = _extract_token(request, req.token)
     if not verify_secret_token(room["token"], provided_token):
