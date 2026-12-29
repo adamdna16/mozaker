@@ -220,6 +220,11 @@
   }
 
   $("grade").addEventListener("change", updateSubjects);
+  $("subject").addEventListener("change", () => {
+    if (!responseLanguageTouched) {
+      $("responseLanguage").value = ["الرياضيات", "العلوم"].includes($("subject").value) ? "both" : "ar";
+    }
+  });
   $("responseLanguage").addEventListener("change", () => {
     responseLanguageTouched = true;
   });
