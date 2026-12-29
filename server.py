@@ -595,12 +595,10 @@ def ocr(request: Request, file: UploadFile = File(...)):
         from google.genai import types
 
         try:
-            response = ocr_client.models.generate_content(
-                model=MODEL,
-                contents=[
-                    types.Part.from_bytes(data=data, mime_type=mime),
-                    OCR_PROMPT,
-                ],
+            response = generate_content_with_fallback(
+                ocr_client,
+                contents=[types.Part.from_bytes(data=data, mime_type=mime), OCR_PROMPT],
+                config=None,
             )
             extracted_text = sanitize_plain_text(response.text or "", max_len=6000)
         except Exception:
