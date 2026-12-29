@@ -247,11 +247,16 @@ GRADE_SUBJECTS: dict[str, list[str]] = {
     ],
     "الصف الثالث الثانوي": [
         "اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الفيزياء",
-        "الكيمياء", "الأحياء", "التاريخ", "الجغرافيا",
+        "الكيمياء", "الأحياء",
     ],
 }
 
-CATALOG = {
+THIRD_SECONDARY_TRACKS: dict[str, list[str]] = {
+    "علمي علوم": ["اللغة العربية", "اللغة الإنجليزية", "الأحياء", "الكيمياء", "الفيزياء"],
+    "علمي رياضة": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الكيمياء", "الفيزياء"],
+}
+
+CATALOG = {}
     grade: filename
     for grade, filename in CURRICULUM_FILES.items()
     if os.path.isfile(os.path.join(CURRICULUM_DIR, filename))
@@ -282,6 +287,7 @@ class ExamReq(BaseModel):
     topic: str = Field(default="", max_length=200)
     count: int = Field(ge=1, le=MAX_EXAM_QUESTIONS)
     kind: str = Field(default="mcq", max_length=10)
+    track: str | None = Field(default=None, max_length=30)
 
 
 # ============================================================
@@ -309,6 +315,8 @@ def catalog():
             "name": grade,
             "subjects": subjects,
             "indexed_subjects": indexed_subjects,
+            **({"tracks": {name: subjects for name, subjects in THIRD_SECONDARY_TRACKS.items()}}
+               if grade == "الصف الثالث الثانوي" else {}),
         })
     return {
         "academic_year": ACADEMIC_YEAR,
@@ -589,9 +597,11 @@ def make_batch(
     kind: str,
     amount: int,
     context: str,
+    track: str | None = None,
 ) -> list[dict[str, Any]]:
     from google.genai import types
 
+    track_line = f"الشعبة الدراسية: {track}. التزم بمواد ومستوى هذه الشعبة فقط، ولا تضع أي سؤال من تخصص الشعبة الأخرى." if grade == "الصف الثالث الثانوي" and track else ""
     topic_line = f"الموضوع: {topic}" if topic else "غطِّ موضوعات متنوعة مناسبة للمرحلة."
     if context:
         source_text = "اعتمد على المقتطفات التالية من المنهج فقط:\n" + wrap_untrusted_text("curriculum", context, max_len=5000)
@@ -602,6 +612,7 @@ def make_batch(
         )
 
     prompt = f"""اكتب {amount} أسئلة امتحان في مادة {subject} لطلاب {grade} ({term}).
+{track_line}
 {topic_line}
 {source_text}
 {KIND_TXT[kind]}
@@ -664,7 +675,7 @@ def cleanup_jobs_locked(now: float | None = None) -> None:
             JOBS.pop(job_id, None)
 
 
-def run_job(job_id: str, grade: str, subject: str, term: str, topic: str, count: int, kind: str) -> None:
+def run_job(job_id: str, grade: str, subject: str, term: str, topic: str, count: int, kind: str, track: str | None = None) -> None:
     seen: set[str] = set()
     failures = 0
     max_attempts = 5
@@ -702,6 +713,7 @@ def run_job(job_id: str, grade: str, subject: str, term: str, topic: str, count:
                     kind,
                     batch_size,
                     pick_context(chunks, topic),
+                    track,
                 )
             except Exception:
                 logger.exception("Exam batch generation failed; job_id=%s", job_id)
@@ -789,6 +801,14 @@ def exam_start(req: ExamReq, request: Request):
         raise HTTPException(status_code=400, detail="نوع الأسئلة غير معروف.")
 
     topic = sanitize_plain_text(req.topic, max_len=80)
+    track = sanitize_plain_text(req.track or "", max_len=30) or None
+    if grade == "الصف الثالث الثانوي":
+        if track not in THIRD_SECONDARY_TRACKS:
+            raise HTTPException(status_code=400, detail="اختار الشعبة: علمي علوم أو علمي رياضة.")
+        if subject not in THIRD_SECONDARY_TRACKS[track]:
+            raise HTTPException(status_code=400, detail="المادة المختارة لا تتبع الشعبة المحددة.")
+    elif track:
+        raise HTTPException(status_code=400, detail="الشعبة متاحة للصف الثالث الثانوي فقط.")
     if not os.getenv("GEMINI_API_KEY"):
         raise HTTPException(
             status_code=503,
@@ -823,7 +843,7 @@ def exam_start(req: ExamReq, request: Request):
                 "updated_at": now,
             }
         future = EXAM_EXECUTOR.submit(
-            run_job, job_id, grade, subject, term, topic, req.count, req.kind
+            run_job, job_id, grade, subject, term, topic, req.count, req.kind, track
         )
         future.add_done_callback(
             lambda completed_future: exam_future_finished(job_id, completed_future)
