@@ -15,10 +15,7 @@ FREE_MODELS = (
     "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
 )
-_requested_model = os.getenv("GEMINI_MODEL", "").strip()
-MODEL = _requested_model if _requested_model in FREE_MODELS else FREE_MODELS[0]
-if _requested_model and _requested_model not in FREE_MODELS:
-    logger.warning("Ignoring GEMINI_MODEL outside the free-model allowlist")
+MODEL = FREE_MODELS[0]  # Fixed to the strongest model in the current free Standard tier.
 
 FALLBACK_MODELS = tuple(dict.fromkeys((MODEL, *FREE_MODELS)))
 
