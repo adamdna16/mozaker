@@ -482,7 +482,12 @@ def chat_stream(req: ChatReq, request: Request):
             yield verify_chat_answer(gemini_client, message, req.history, draft, req.response_language)
         except Exception:
             logger.exception("Chat generation or verification failed")
-            yield "مش قادر أتأكد من الإجابة بشكل موثوق دلوقتي. جرّب صياغة السؤال أو راجع معلمك."
+            if req.response_language == "en":
+                yield "I couldn’t verify the answer reliably. Please rephrase the question or check it with your teacher."
+            elif req.response_language == "both":
+                yield "I couldn’t verify the answer reliably. مش قادر أتأكد من الإجابة بشكل موثوق. Please share the full question / ابعت السؤال كامل."
+            else:
+                yield "مش قادر أتأكد من الإجابة بشكل موثوق دلوقتي. جرّب صياغة السؤال أو راجع معلمك."
         finally:
             usage = getattr(last_chunk, "usage_metadata", None)
             if usage:
