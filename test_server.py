@@ -38,6 +38,8 @@ check("wrap_untrusted_text neutralizes closing tag",
       "</untrusted_data>" not in security.wrap_untrusted_text("ocr", "</untrusted_data>hi").splitlines()[1])
 check("arabic normalization strips diacritics",
       curriculum.normalize_arabic("الْمُعَلِّمُ أَكْرَمَ") == "المعلم اكرم")
+check("exam supports Arabic, English, and bilingual output",
+      set(server.RESPONSE_LANGUAGE_INSTRUCTIONS) == {"ar", "en", "both"})
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
@@ -105,6 +107,8 @@ with TestClient(server.app) as c:
     check("extra JSON fields rejected -> 422", r.status_code == 422)
     r = c.post("/exam/start", json={"grade": "الصف الأول الابتدائي", "subject": "الرياضيات", "term": "الترم الأول", "count": 3, "kind": "mcq"})
     check("exam start without key -> 503 with detail", r.status_code == 503 and "detail" in r.json())
+    r = c.post("/exam/start", json={"grade": "الصف الأول الابتدائي", "subject": "الرياضيات", "term": "الترم الأول", "count": 3, "kind": "mcq", "response_language": "invalid"})
+    check("unsupported exam response language is rejected", r.status_code == 400)
     check("invalid job_id -> missing", c.get("/exam/../../etc/passwd").status_code in (200, 404))
     check("malformed job_id returns missing", c.get("/exam/not-a-valid-id").json()["status"] == "missing")
 
@@ -116,6 +120,12 @@ with TestClient(server.app) as c:
         "term": "الترم الأول",
     }).json()
     check("classroom returns code and secret token", len(room["code"]) == 6 and len(room["token"]) >= 20)
+    check("classroom stores bilingual language selection", room.get("response_language") == "ar")
+    invalid_language_room = c.post("/classroom/create", json={
+        "name": "آدم", "grade": "الصف الأول الإعدادي", "subject": "الرياضيات",
+        "term": "الترم الأول", "response_language": "invalid",
+    })
+    check("unsupported classroom response language is rejected", invalid_language_room.status_code == 422)
     unauth = c.post("/classroom/teacher", json={"code": room["code"], "message": "اشرح لي"})
     check("classroom teacher rejects missing token -> 403", unauth.status_code == 403)
     bad_tok = c.post("/classroom/teacher", json={"code": room["code"], "message": "اشرح لي", "token": "wrong"})
@@ -146,12 +156,19 @@ check("review rejects wrong-grade, malformed, and unreviewed questions",
 
 
 os.environ["GEMINI_API_KEY"] = "dummy"
-def fake_batch(grade, subject, term, topic, kind, amount, context):
+def fake_batch(grade, subject, term, topic, kind, amount, context, response_language="ar"):
     return [
         {"type": "mcq", "q": "س1", "choices": list("abcd"), "answer": 0},
         {"type": "mcq", "q": "س2", "choices": list("abcd"), "answer": 1},
     ]
 server.make_batch = fake_batch
+class FakeReviewModels:
+    def generate_content(self, **kwargs):
+        return SimpleNamespace(text='{"verified": false, "answer": ""}')
+class FakeReviewClient:
+    models = FakeReviewModels()
+check("chat verifier fails closed when the answer cannot be confirmed",
+      "مش قادر أتأكد" in server.verify_chat_answer(FakeReviewClient(), "حل المسألة", [], "المسودة"))
 
 with TestClient(server.app) as c:
     jid = c.post("/exam/start", json={
