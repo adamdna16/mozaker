@@ -84,6 +84,70 @@ class TeacherRequest(BaseModel):
     token: str = Field(default="", max_length=128)
 
 
+
+
+def _verify_teacher_response(
+    client: Any,
+    grade: str,
+    subject: str,
+    question: str,
+    answer: str,
+    board_actions: list[dict[str, Any]],
+    curriculum_text: str,
+    response_language: str,
+) -> tuple[str, bool, bool]:
+    """Second-pass review of classroom explanations; reject uncertain answers and board work."""
+    from google.genai import types
+
+    language = "English" if response_language == "en" else "Arabic"
+    refusal = (
+        "I can’t verify this explanation confidently. Please share the full question or check it with your teacher."
+        if response_language == "en"
+        else "مش قادر أتأكد من الشرح ده بثقة. ابعت السؤال كامل أو راجعه مع مدرسك."
+    )
+    prompt = f"""أنت مراجع مستقل لإجابة مدرسية قبل عرضها على الطالب.
+الصف: {grade}
+المادة: {subject}
+لغة الشرح المطلوبة: {response_language}
+السؤال:
+{wrap_untrusted_text("student_question", question, max_len=1800)}
+الإجابة المراد مراجعتها:
+{wrap_untrusted_text("draft_answer", answer, max_len=6000)}
+عناصر السبورة المقترحة:
+{wrap_untrusted_text("board_actions", json.dumps(board_actions, ensure_ascii=False), max_len=3000)}
+مرجع المنهج:
+{wrap_untrusted_text("curriculum_reference", curriculum_text, max_len=3000) if curriculum_text else "لا يوجد مرجع محلي مطابق."}
+
+أعد حل أي مسألة رياضية بنفسك، وافحص الحقائق العلمية والوحدات والشروط. لا تثق في الإجابة أو في عناصر السبورة لمجرد أنها صادرة عن نموذج آخر.
+إذا كانت الإجابة غير صحيحة، ناقصة المعطيات، أو لا يمكن التحقق منها بثقة، أعد verified=false.
+إذا صححت إجابة خاطئة، أرسل التصحيح كاملًا في answer ولا تضف معلومة غير مؤكدة.
+قيّم عناصر السبورة أيضًا؛ board_actions_verified=true فقط إذا كانت كل المعادلات والكتابات المقترحة صحيحة ومتسقة مع الإجابة. إذا لم توجد عناصر سبورة، اجعلها true.
+أعد JSON فقط بالشكل:
+{{"verified":true,"answer":"الإجابة النهائية","board_actions_verified":true}}
+أو:
+{{"verified":false,"answer":"","board_actions_verified":false}}
+اكتب الإجابة النهائية بلغة الشرح المطلوبة ({language})، أو باللغتين إذا كانت اللغة both."""
+    try:
+        response = client.models.generate_content(
+            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0,
+            ),
+        )
+        raw = (response.text or "").strip()
+        raw = re.sub(r"^\s*```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"\s*```\s*$", "", raw)
+        review = json.loads(raw)
+        final_answer = sanitize_plain_text(review.get("answer", ""), max_len=6000)
+        if review.get("verified") is True and final_answer:
+            return final_answer, True, review.get("board_actions_verified") is True
+    except Exception:
+        logger.exception("Classroom answer verification failed")
+    return refusal, False, False
+
+
 def clean_name(value: str) -> str:
     return " ".join(sanitize_plain_text(value, max_len=40).split())[:30]
 
@@ -284,6 +348,20 @@ async def teacher_reply(req: TeacherRequest, request: Request):
         if not raw:
             raise ValueError("Empty Gemini response")
         answer, safe_actions = _parse_teacher_json(raw)
+        answer, verified, board_actions_verified = _verify_teacher_response(
+            client,
+            grade,
+            subject,
+            question,
+            answer,
+            safe_actions,
+            curriculum_text,
+            room.get("response_language", "ar"),
+        )
+        if not verified:
+            safe_actions = []
+        elif not board_actions_verified:
+            safe_actions = []
         sources = [
             {"title": item.get("title"), "page": item.get("page"), "source_url": item.get("source_url")}
             for item in curriculum
