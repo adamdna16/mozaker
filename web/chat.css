@@ -625,7 +625,7 @@ body.chat-page {
   .chat-top {
     padding: 8px 12px;
   }
-  .top-actions .btn:first-child {
+  .top-actions a.btn:first-of-type {
     display: none;
   }
   .msg-row,
