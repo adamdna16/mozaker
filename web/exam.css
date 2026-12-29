@@ -472,3 +472,32 @@
     margin-inline-start: 0;
   }
 }
+
+
+/* Written-answer questions */
+.written-answer {
+  display: block;
+  width: 100%;
+  min-height: 82px;
+  resize: vertical;
+  margin-top: 8px;
+  padding: 11px 13px;
+  border: 1.5px solid #cfd6df;
+  border-radius: 9px;
+  background: #fff;
+  color: #1c2430;
+  font: inherit;
+  line-height: 1.8;
+}
+.written-answer:focus {
+  outline: 2px solid #2a5f9e;
+  outline-offset: 1px;
+}
+.manual-review-note {
+  margin-top: 5px;
+  color: #596579;
+  font-size: 12.5px;
+}
+#keyList {
+  white-space: pre-wrap;
+}
