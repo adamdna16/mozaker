@@ -1,65 +1,114 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
-
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>مُذاكِر | الشات</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230b1330%27/%3E%3Ctext x=%2732%27 y=%2747%27 font-size=%2744%27 text-anchor=%27middle%27 fill=%27%23e0b95f%27 font-family=%27serif%27%3E%D9%85%3C/text%3E%3C/svg%3E">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="chat.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101521">
+  <title>مُذاكِر | الشات</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23101521'/%3E%3Ctext x='32' y='45' font-size='40' text-anchor='middle' fill='%23d9b15f'%3Eم%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="chat.css">
 </head>
+<body class="chat-page">
+  <div class="chat-app" id="chatApp">
+    <aside class="chat-side" id="side" aria-label="سجل المحادثات">
+      <div class="side-head">
+        <a class="brand" href="index.html">
+          <span class="brand-mark">م</span>
+          <span>مُذاكِر</span>
+        </a>
+        <button class="icon-btn side-close" id="sideClose" type="button" aria-label="إغلاق القائمة">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
 
-<body class="app">
-    <aside class="side" id="side">
-        <a class="logo" href="index.html">مُذاكِر</a>
-        <button class="newbtn" id="newBtn" type="button">+ محادثة جديدة</button>
-        <a class="examlink" href="exam.html">📝 اعمل امتحان</a>
-        <nav class="list" id="list" aria-label="سجل المحادثات"></nav>
-        <p class="hint">اضغط مطوّلًا على أي محادثة للتثبيت أو تغيير الاسم أو المسح.</p>
-        <div class="sfoot">
-            <span class="themes" role="group" aria-label="اختار الألوان">
-                <button class="sw" type="button" data-t="gold" style="--c:#e0b95f" aria-label="ذهبي" aria-pressed="true"></button>
-                <button class="sw" type="button" data-t="violet" style="--c:#b97bff" aria-label="بنفسجي" aria-pressed="false"></button>
-                <button class="sw" type="button" data-t="red" style="--c:#ff5a5a" aria-label="أحمر" aria-pressed="false"></button>
-                <button class="sw" type="button" data-t="green" style="--c:#0b7a43" aria-label="أخضر فاتح" aria-pressed="false"></button>
-            </span>
-            <a href="index.html">الرئيسية</a>
-        </div>
+      <button class="btn side-new" id="newBtn" type="button">
+        <svg class="ic" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        محادثة جديدة
+      </button>
+
+      <div class="side-links">
+        <a class="side-link" href="classroom.html">الفصل المباشر</a>
+        <a class="side-link" href="exam.html">الامتحانات</a>
+      </div>
+
+      <input class="side-search" id="searchChats" type="search" placeholder="ابحث في المحادثات" aria-label="بحث في المحادثات">
+
+      <nav class="chat-list" id="list" aria-label="قائمة المحادثات"></nav>
+
+      <p class="side-hint">اضغط مطوّلًا أو كليك يمين على المحادثة للتثبيت أو تغيير الاسم أو المسح.</p>
+
+      <div class="side-foot">
+        <span class="themes" role="group" aria-label="الألوان">
+          <button class="sw" type="button" data-t="gold" style="--c:#d9b15f" aria-label="ذهبي" aria-pressed="true"></button>
+          <button class="sw" type="button" data-t="violet" style="--c:#b794f4" aria-label="بنفسجي" aria-pressed="false"></button>
+          <button class="sw" type="button" data-t="red" style="--c:#e06c65" aria-label="أحمر" aria-pressed="false"></button>
+          <button class="sw" type="button" data-t="green" style="--c:#1f6f4a" aria-label="فاتح" aria-pressed="false"></button>
+        </span>
+        <a href="index.html">الرئيسية</a>
+      </div>
     </aside>
 
-    <main class="main">
-        <header class="top">
-            <button class="menu" id="menuBtn" type="button" aria-label="السجل">☰</button>
-            <span class="dot" id="dot"></span><span id="st">بيتأكد من السيرفر...</span>
-            <a class="examtop" href="exam.html">📝 اعمل امتحان</a>
-        </header>
-        <div class="msgs" id="msgs" aria-live="polite"></div>
+    <main class="chat-main">
+      <header class="chat-top">
+        <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="سجل المحادثات">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <div class="status-group">
+          <span class="dot" id="dot"></span>
+          <span id="st">جارٍ الاتصال...</span>
+        </div>
+        <div class="top-actions">
+          <a class="btn btn-ghost btn-sm" href="classroom.html">السبورة المباشرة</a>
+          <a class="btn btn-outline btn-sm" href="exam.html">اعمل امتحان</a>
+        </div>
+      </header>
 
-        <form class="composer" id="form">
-            <div class="att" id="att" hidden>
-                <img id="attImg" alt="">
-                <span id="attName"></span>
-                <span id="attSt"></span>
-                <button type="button" id="attX" aria-label="شيل المرفق">×</button>
+      <div class="viewport-wrap">
+        <div class="chat-scroll" id="messagesViewport" tabindex="0" aria-label="رسائل المحادثة">
+          <div class="chat-msgs" id="msgs" aria-live="polite"></div>
+        </div>
+        <button class="jump-bottom" id="jumpBottom" type="button" aria-label="النزول لآخر رسالة">
+          <svg class="ic" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+          آخر رسالة
+        </button>
+      </div>
+
+      <footer class="chat-composer-wrap">
+        <form class="chat-composer" id="form">
+          <div class="att-bar" id="att" hidden>
+            <img id="attImg" alt="معاينة الصورة المرفقة">
+            <div class="att-info">
+              <strong id="attName"></strong>
+              <span id="attSt"></span>
             </div>
-            <div class="row2">
-                <button class="attach" id="attachBtn" type="button" aria-label="إرفاق صورة" title="إرفاق صورة">📎</button>
-                <input type="file" id="file" accept="image/*" hidden>
-                <textarea id="inp" rows="1" aria-label="اكتب رسالتك" placeholder="اكتب سؤالك هنا"></textarea>
-                <button class="btn" id="send" type="submit">ابعت</button>
-            </div>
+            <button class="icon-btn att-x" type="button" id="attX" aria-label="إزالة المرفق">
+              <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <div class="composer-box">
+            <button class="icon-btn attach-btn" id="attachBtn" type="button" aria-label="إرفاق صورة" title="إرفاق صورة (OCR)">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+            <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+            <textarea id="inp" rows="1" aria-label="اكتب سؤالك" placeholder="اكتب سؤالك هنا..."></textarea>
+            <button class="btn btn-ghost btn-sm stop-btn" id="stopBtn" type="button" hidden>إيقاف</button>
+            <button class="btn send-btn" id="send" type="submit">إرسال</button>
+          </div>
         </form>
-        <p class="foot">Enter للإرسال، وShift + Enter لسطر جديد. نسخة تجريبية وممكن تغلط، فراجع المعلومات من كتابك.</p>
+        <p class="composer-note">Enter للإرسال · Shift + Enter لسطر جديد · راجع الإجابات دائمًا مع كتابك.</p>
+      </footer>
     </main>
-    <div class="scrim" id="scrim"></div>
-    <div class="pop" id="pop" hidden></div>
+  </div>
 
-    <script src="theme.js"></script>
-    <script src="chat.js"></script>
+  <div class="scrim" id="scrim"></div>
+  <div class="pop" id="pop" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="theme.js"></script>
+  <script src="chat.js"></script>
 </body>
-
 </html>
