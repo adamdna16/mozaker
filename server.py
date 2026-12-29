@@ -274,6 +274,7 @@ class ChatReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
     message: str = Field(min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS)
     history: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    response_language: str = Field(default="auto", max_length=10)
 
 
 RESPONSE_LANGUAGE_INSTRUCTIONS = {
@@ -343,7 +344,13 @@ def catalog():
 # Chat streaming
 # ============================================================
 
-def verify_chat_answer(client: Any, question: str, history: list[dict[str, Any]], draft: str) -> str:
+def verify_chat_answer(
+    client: Any,
+    question: str,
+    history: list[dict[str, Any]],
+    draft: str,
+    response_language: str = "auto",
+) -> str:
     """Review a draft answer in a separate model call; fail closed when verification is inconclusive."""
     from google.genai import types
 
@@ -354,7 +361,9 @@ def verify_chat_answer(client: Any, question: str, history: list[dict[str, Any]]
             content = sanitize_plain_text(item.get("content", ""), max_len=1200)
             if content:
                 context.append(f"{role}: {content}")
-    language = "English" if len(re.findall(r"[A-Za-z]", question)) > len(re.findall(r"[ء-ي]", question)) else "Arabic"
+    if response_language == "auto":
+        response_language = "en" if len(re.findall(r"[A-Za-z]", question)) > len(re.findall(r"[ء-ي]", question)) else "ar"
+    language = {"ar": "Arabic", "en": "English", "both": "Arabic and English"}.get(response_language, "Arabic")
     question_block = wrap_untrusted_text("student_question", question, max_len=4000)
     history_block = wrap_untrusted_text("chat_history", chr(10).join(context), max_len=6000)
     draft_block = wrap_untrusted_text("draft_answer", draft, max_len=12000)
@@ -371,7 +380,7 @@ def verify_chat_answer(client: Any, question: str, history: list[dict[str, Any]]
 - إذا وجدت خطأ واضحًا، صححه بالكامل فقط عندما تكون متأكدًا من التصحيح.
 - إذا كان السؤال ناقص المعطيات أو يعتمد على كتاب/صورة غير متاحة أو لم تستطع التحقق من الإجابة بثقة، ارفض الإجابة.
 - لا توافق لمجرد أن الإجابة تبدو معقولة.
-- أجب بلغة السؤال ({language})، أو بلغتيه إذا طلب الطالب ذلك.
+- أجب باللغة المحددة ({language}) مع الحفاظ على المصطلحات العلمية والرياضية الدقيقة. في وضع اللغتين اكتب السؤال أو الفكرة بالإنجليزية ثم معناها بالعربية.
 أعد JSON فقط:
 {{"verified":true,"answer":"الإجابة النهائية"}}
 أو عند عدم القدرة على التحقق:
@@ -389,14 +398,18 @@ def verify_chat_answer(client: Any, question: str, history: list[dict[str, Any]]
     final_answer = sanitize_plain_text(payload.get("answer", ""), max_len=12000)
     if verified and final_answer:
         return final_answer
-    if language == "English":
+    if response_language == "en":
         return "I can’t verify this answer confidently from the information available. Please share the full question or check it with your teacher."
+    if response_language == "both":
+        return "I can’t verify this answer confidently yet. مش قادر أتأكد من الإجابة بثقة من المعلومات المتاحة. Please share the full question / ابعت السؤال كامل."
     return "مش قادر أتأكد من الإجابة بثقة من المعلومات المتاحة. ابعت نص السؤال كامل أو صورة واضحة، وراجعها مع مدرسك."
 
 
 @app.post("/chat_stream")
 def chat_stream(req: ChatReq, request: Request):
     enforce_rate_limit(request, "chat")
+    if req.response_language not in {"auto", "ar", "en", "both"}:
+        raise HTTPException(status_code=400, detail="لغة الرد غير صحيحة.")
 
     message = sanitize_plain_text(req.message, max_len=MAX_CHAT_MESSAGE_CHARS)
     if not message:
@@ -438,6 +451,13 @@ def chat_stream(req: ChatReq, request: Request):
         types.Content(role=role, parts=[types.Part(text=content)])
         for role, content in merged
     ]
+    chat_system_prompt = SYSTEM_PROMPT
+    if req.response_language == "ar":
+        chat_system_prompt += "\\nأجب دائمًا بالعربية."
+    elif req.response_language == "en":
+        chat_system_prompt += "\\nAlways answer in clear English."
+    elif req.response_language == "both":
+        chat_system_prompt += "\\nAnswer in both English and Arabic, pairing key academic terms in both languages."
 
     def generate():
         last_chunk = None
@@ -447,7 +467,7 @@ def chat_stream(req: ChatReq, request: Request):
                 model=MODEL,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
+                    system_instruction=chat_system_prompt,
                 ),
             )
             for chunk in stream:
@@ -459,7 +479,7 @@ def chat_stream(req: ChatReq, request: Request):
             if not draft:
                 raise ValueError("Gemini returned an empty answer")
             # A second model pass checks the draft before it reaches the student.
-            yield verify_chat_answer(gemini_client, message, req.history, draft)
+            yield verify_chat_answer(gemini_client, message, req.history, draft, req.response_language)
         except Exception:
             logger.exception("Chat generation or verification failed")
             yield "مش قادر أتأكد من الإجابة بشكل موثوق دلوقتي. جرّب صياغة السؤال أو راجع معلمك."
