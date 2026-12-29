@@ -423,9 +423,8 @@ def verify_chat_answer(
 {{"verified":true,"answer":"الإجابة النهائية"}}
 أو عند عدم القدرة على التحقق:
 {{"verified":false,"answer":""}}"""
-    response = client.models.generate_content(
-        model=MODEL,
-        contents=prompt,
+    response = generate_content_with_fallback(
+        client, contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             temperature=0,
@@ -694,6 +693,8 @@ def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
 
     if question_type not in ("mcq", "tf", "explain", "justify", "essay", "short"):
         return None
+    if requested_kind not in ("mix", "all") and question_type != requested_kind:
+        return None
     if question_type in ("explain", "justify", "essay", "short"):
         question_answer = sanitize_plain_text(question.get("answer"), max_len=3000)
         if not question_text or not question_answer:
@@ -707,8 +708,6 @@ def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
             "answer": question_answer,
             "rubric": [sanitize_plain_text(item, max_len=300) for item in rubric[:8] if sanitize_plain_text(item, max_len=300)],
         }
-        return None
-    if requested_kind in ("mcq", "tf", "explain", "justify", "essay", "short") and question_type != requested_kind:
         return None
     if not question_text:
         return None
@@ -890,9 +889,8 @@ def make_batch(
 - لا تضف شرحًا أو نصًا خارج JSON.
 - نص عادي بدون رموز تنسيق."""
 
-    response = get_client().models.generate_content(
-        model=MODEL,
-        contents=prompt,
+    response = generate_content_with_fallback(
+        get_client(), contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             temperature=0.5,
