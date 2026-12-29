@@ -25,3 +25,5 @@ jobs:
         run: python test_server.py
       - name: Test exam frontend logic
         run: node test_exam_js.js
+      - name: Test classroom catalog and UI data normalization
+        run: node test_classroom_catalog.js
