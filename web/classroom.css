@@ -51,7 +51,6 @@ canvas { display:block; width:100%; height:520px; background:#fffefa; border:1px
 .teacher form input { min-width:0; margin:0; }
 .full { width:100%; margin-top:9px; }
 .privacy-note { margin-bottom:0; font-size:13px; line-height:1.6; color:var(--muted); }
-.experimental-badge { display:inline-block; margin-inline-start:8px; padding:2px 8px; border:1px solid #d8b56a; border-radius:6px; background:#fff8e8; color:#805d1d; font-size:12px; font-weight:700; vertical-align:middle; }
 @media(max-width:850px) { .layout { grid-template-columns:1fr; } .roomtop { align-items:flex-start; } canvas { height:390px; } }
 @media(max-width:520px) { body>header { padding:0 14px; } body>header span { display:none; } .actions { flex-direction:column; } .join { width:100%; } .panel { padding:15px; } .panelhead { align-items:flex-start; flex-direction:column; } canvas { height:310px; } .teacher form { flex-direction:column; } }
 @media(prefers-reduced-motion:reduce) { *,*:before,*:after { scroll-behavior:auto!important; transition:none!important; } }
