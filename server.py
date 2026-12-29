@@ -343,9 +343,6 @@ def catalog():
 # Chat streaming
 # ============================================================
 
-@app.post("/chat_stream")
-
-
 def verify_chat_answer(client: Any, question: str, history: list[dict[str, Any]], draft: str) -> str:
     """Review a draft answer in a separate model call; fail closed when verification is inconclusive."""
     from google.genai import types
@@ -397,6 +394,7 @@ def verify_chat_answer(client: Any, question: str, history: list[dict[str, Any]]
     return "مش قادر أتأكد من الإجابة بثقة من المعلومات المتاحة. ابعت نص السؤال كامل أو صورة واضحة، وراجعها مع مدرسك."
 
 
+@app.post("/chat_stream")
 def chat_stream(req: ChatReq, request: Request):
     enforce_rate_limit(request, "chat")
 
