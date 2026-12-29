@@ -147,31 +147,64 @@
   }
 
   /* ===== Catalog Loading ===== */
+  let catalogState = "loading";
+
+  function setCatalogControls(enabled) {
+    $("grade").disabled = !enabled;
+    $("subject").disabled = !enabled || !$("grade").value;
+    $("createBtn").disabled = !enabled;
+    $("joinBtn").disabled = !enabled;
+  }
+
   async function loadCatalog() {
+    catalogState = "loading";
+    setCatalogControls(false);
+    setStatus("entryStatus", "جارٍ تحميل الصفوف والمواد...");
+    $("grade").replaceChildren(new Option("جارٍ تحميل الصفوف...", ""));
+    $("subject").replaceChildren(new Option("اختر الصف أولًا", ""));
     try {
-      const r = await fetch("/catalog");
-      if (!r.ok) throw new Error("catalog");
-      const data = await r.json();
-      catalog = Array.isArray(data.grades) ? data.grades : [];
+      const response = await fetch("/catalog", { headers: { Accept: "application/json" } });
+      if (!response.ok) {
+        throw new Error(response.status >= 500
+          ? "السيرفر غير متاح حاليًا أثناء تحميل الصفوف. حاول مرة أخرى."
+          : "تعذر قراءة قائمة الصفوف والمواد.");
+      }
+      const data = await response.json();
+      catalog = window.MozakerCatalog.normalize(data);
+      if (!catalog.length) throw new Error("لا توجد صفوف دراسية متاحة حاليًا.");
       const gradeSel = $("grade");
       gradeSel.replaceChildren(new Option("اختر الصف الدراسي", ""));
-      catalog.forEach((item) => {
-        const name = typeof item === "string" ? item : item.name;
-        gradeSel.add(new Option(name, name));
-      });
+      catalog.forEach((item) => gradeSel.add(new Option(item.name, item.name)));
+      catalogState = "ready";
+      setCatalogControls(true);
       updateSubjects();
-    } catch {
-      setStatus("entryStatus", "تعذر تحميل قائمة الصفوف والمواد. حدّث الصفحة وحاول مجددًا.");
+      setStatus("entryStatus", "");
+    } catch (err) {
+      catalog = [];
+      catalogState = "error";
+      $("grade").replaceChildren(new Option("تعذر تحميل الصفوف", ""));
+      $("subject").replaceChildren(new Option("المواد غير متاحة", ""));
+      setCatalogControls(false);
+      setStatus("entryStatus", err instanceof TypeError
+        ? "تعذر الاتصال بالسيرفر لتحميل الصفوف والمواد. تحقق من الاتصال ثم حدّث الصفحة."
+        : (err.message || "تعذر تحميل قائمة الصفوف والمواد. حدّث الصفحة وحاول مجددًا."));
     }
   }
 
   function updateSubjects() {
     const selected = $("grade").value;
-    const found = catalog.find((item) => (typeof item === "object" ? item.name : item) === selected);
-    const subjects = found?.subjects || ["اللغة العربية"];
+    const found = catalog.find((item) => item.name === selected);
     const sel = $("subject");
     sel.replaceChildren();
-    subjects.forEach((s) => sel.add(new Option(s, s)));
+    const subjects = found?.subjects || [];
+    if (!subjects.length) {
+      sel.add(new Option("لا توجد مواد متاحة لهذا الصف", ""));
+      sel.disabled = true;
+      return;
+    }
+    sel.add(new Option("اختر المادة", ""));
+    subjects.forEach((subject) => sel.add(new Option(subject, subject)));
+    sel.disabled = false;
   }
 
   $("grade").addEventListener("change", updateSubjects);
@@ -183,6 +216,9 @@
     const subject = $("subject").value;
     const term = $("term").value;
     const lesson = $("lesson").value.trim();
+    if (catalogState !== "ready") {
+      throw new Error("قائمة الصفوف والمواد غير جاهزة. حدّث الصفحة وحاول مرة أخرى.");
+    }
     if (!name || !grade || !subject) {
       throw new Error("اكتب اسم العرض واختر الصف والمادة أولًا.");
     }
@@ -204,7 +240,7 @@
     $("classroomScreen").hidden = false;
 
     fitCanvas(false);
-    pushUndoSnapshot();
+    if (!restorePersistedBoard()) pushUndoSnapshot();
     connectBoardSocket();
     setStatus("roomStatus", "متصل بالحصة");
   }
@@ -326,6 +362,9 @@
   function pushUndoSnapshot() {
     try {
       const snap = canvas.toDataURL("image/png");
+      if (roomCode) {
+        try { sessionStorage.setItem("mozaker:board:" + roomCode, snap); } catch {}
+      }
       undoStack.push(snap);
       if (undoStack.length > 25) undoStack.shift();
       redoStack = [];
@@ -345,6 +384,29 @@
       ctx.restore();
     };
     img.src = dataUrl;
+  }
+
+  function restorePersistedBoard() {
+    if (!roomCode) return false;
+    let saved = null;
+    try { saved = sessionStorage.getItem("mozaker:board:" + roomCode); } catch {}
+    if (!saved) return false;
+    const img = new Image();
+    img.onload = () => {
+      const rect = boardSurface.getBoundingClientRect();
+      ctx.save();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      ctx.drawImage(img, 0, 0, rect.width, rect.height);
+      ctx.restore();
+      undoStack = [canvas.toDataURL("image/png")];
+      redoStack = [];
+    };
+    img.onerror = () => {
+      try { sessionStorage.removeItem("mozaker:board:" + roomCode); } catch {}
+    };
+    img.src = saved;
+    return true;
   }
 
   function clearCanvasOnly() {
