@@ -93,6 +93,40 @@ def get_client():
             _client = genai.Client(api_key=api_key)
     return _client
 
+FALLBACK_MODELS = [
+    model for model in dict.fromkeys([
+        MODEL,
+        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.8-flash"),
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+    ]) if model
+]
+
+
+def generate_content_with_fallback(client: Any, *, contents: str, config: Any):
+    """Try the strongest configured model, then free-tier alternatives on quota/access/capacity errors."""
+    last_error = None
+    for model_name in FALLBACK_MODELS:
+        try:
+            return client.models.generate_content(
+                model=model_name, contents=contents, config=config
+            )
+        except Exception as exc:
+            last_error = exc
+            status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            message = str(exc).lower()
+            retryable = status in (403, 404, 429, 500, 502, 503, 504) or any(
+                marker in message for marker in (
+                    "quota", "rate limit", "resource_exhausted", "too many requests",
+                    "permission_denied", "model not found", "unavailable", "overloaded",
+                )
+            )
+            if not retryable:
+                raise
+            logger.warning("Model unavailable or limited; trying fallback model. status=%s", status)
+    raise RuntimeError("تعذر الوصول إلى نماذج المساعد حاليًا.") from last_error
+
+
 
 # ============================================================
 # Application lifecycle and shared resources
@@ -262,7 +296,12 @@ CATALOG = {
 KIND_TXT = {
     "mcq": "كل الأسئلة اختيار من متعدد (type = mcq).",
     "tf": "كل الأسئلة صح وغلط (type = tf).",
-    "mix": "اخلط بين النوعين: اختيار من متعدد (mcq) وصح وغلط (tf).",
+    "mix": "اخلط بين الاختيار من متعدد والصح والغلط والأسئلة المقالية القصيرة.",
+    "explain": "أسئلة بما تفسر: اطلب تفسير السبب العلمي أو التاريخي مع إجابة نموذجية مختصرة.",
+    "justify": "أسئلة علل: اطلب ذكر السبب أو التعليل مع إجابة نموذجية دقيقة.",
+    "essay": "أسئلة مقالية: اطلب إجابة منظمة بعناصر واضحة وإجابة نموذجية ونقاط تصحيح.",
+    "short": "أسئلة أكمل/إجابة قصيرة/اذكر: اطلب إجابة مباشرة مع نموذج الإجابة.",
+    "all": "نوّع بين الاختيار من متعدد والصح والغلط وبما تفسر وعلل والمقالي والإجابة القصيرة.",
 }
 
 
@@ -291,7 +330,7 @@ class ExamReq(BaseModel):
     term: str = Field(default="الترم الأول", min_length=1, max_length=30)
     topic: str = Field(default="", max_length=200)
     count: int = Field(ge=1, le=MAX_EXAM_QUESTIONS)
-    kind: str = Field(default="mcq", max_length=10)
+    kind: str = Field(default="mcq", max_length=20)
     response_language: str = Field(default="ar", max_length=10)
 
 
@@ -653,9 +692,23 @@ def clean_question(question: Any, requested_kind: str) -> dict[str, Any] | None:
     choices_raw = question.get("choices")
     answer_raw = question.get("answer")
 
-    if question_type not in ("mcq", "tf"):
+    if question_type not in ("mcq", "tf", "explain", "justify", "essay", "short"):
         return None
-    if requested_kind in ("mcq", "tf") and question_type != requested_kind:
+    if question_type in ("explain", "justify", "essay", "short"):
+        question_answer = sanitize_plain_text(question.get("answer"), max_len=3000)
+        if not question_text or not question_answer:
+            return None
+        rubric = question.get("rubric", [])
+        if not isinstance(rubric, list):
+            rubric = []
+        return {
+            "type": question_type,
+            "q": question_text,
+            "answer": question_answer,
+            "rubric": [sanitize_plain_text(item, max_len=300) for item in rubric[:8] if sanitize_plain_text(item, max_len=300)],
+        }
+        return None
+    if requested_kind in ("mcq", "tf", "explain", "justify", "essay", "short") and question_type != requested_kind:
         return None
     if not question_text:
         return None
@@ -719,6 +772,12 @@ def apply_question_reviews(
         ):
             continue
 
+        if question.get("type") in ("explain", "justify", "essay", "short"):
+            if review.get("answer_correct") is not True:
+                continue
+            verified.append(question)
+            continue
+
         answer = review.get("answer")
         choice_count = 2 if question.get("type") == "tf" else 4
         if isinstance(answer, bool) or not isinstance(answer, int) or answer not in range(choice_count):
@@ -746,7 +805,7 @@ def verify_exam_questions(
     from google.genai import types
 
     review_items = [
-        {"index": index, "type": q["type"], "question": q["q"], "choices": q["choices"]}
+        {"index": index, "type": q["type"], "question": q["q"], "choices": q.get("choices", []), "proposed_answer": q.get("answer", "")}
         for index, q in enumerate(questions)
     ]
     if context:
@@ -765,21 +824,20 @@ def verify_exam_questions(
 {reference}
 
 راجع كل سؤال على حدة. لا تثق في مفتاح الإجابة الأصلي؛ لم يتم إرساله لك عمدًا.
-تحقق بنفسك من الحقائق والحسابات والوحدات، ومن أن الاختيار الصحيح واحد فقط. إذا لم تستطع التحقق بثقة، ارفض السؤال بدل تمريره.
+تحقق بنفسك من الحقائق والحسابات والوحدات. في الاختيار من متعدد تحقق أن الاختيار الصحيح واحد فقط. في الأسئلة المقالية/علل/بما تفسر تحقق من صحة الإجابة النموذجية واكتمال عناصرها. إذا لم تستطع التحقق بثقة، ارفض السؤال بدل تمريره.
 احسب الإجابة الصحيحة بنفسك، وتأكد أن السؤال:
 1) مناسب فعلًا للصف المحدد، وليس منقولًا من مستوى ابتدائي أو إعدادي أدنى عندما يكون الصف ثانويًا.
 2) متعلق بالمادة المحددة.
 3) له إجابة واحدة واضحة وغير ملتبسة.
 إذا كان السؤال لا يطابق المستوى أو المادة أو كان ملتبسًا، ارفضه.
 أعد JSON فقط بالشكل التالي:
-{{"reviews":[{{"index":0,"grade_appropriate":true,"subject_relevant":true,"has_one_clear_answer":true,"answer":0}}]}}
+{{"reviews":[{{"index":0,"grade_appropriate":true,"subject_relevant":true,"has_one_clear_answer":true,"answer":0,"answer_correct":true}}]}}
 answer هو رقم الاختيار الصحيح بدءًا من صفر. في صح/غلط: 0 تعني صح و1 تعني غلط.
 الأسئلة:
 {json.dumps(review_items, ensure_ascii=False)}"""
 
-    response = get_client().models.generate_content(
-        model=MODEL,
-        contents=prompt,
+    response = generate_content_with_fallback(
+        get_client(), contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             temperature=0,
@@ -819,6 +877,11 @@ def make_batch(
 {{"questions":[{{"type":"mcq","q":"نص السؤال","choices":["أ","ب","ج","د"],"answer":0}}]}}
 - mcq: أربعة اختيارات واضحة ومختلفة، وanswer رقم الإجابة الصحيحة من 0 إلى 3.
 - tf: choices دائمًا ["صح","غلط"]، وanswer = 0 للصح أو 1 للغلط.
+- explain: سؤال بما تفسر، مع إجابة نموذجية وعناصر التصحيح في rubric.
+- justify: سؤال علل، مع إجابة نموذجية وعناصر التصحيح.
+- essay: سؤال مقالي، مع إجابة منظمة وعناصر تصحيح.
+- short: أكمل/اذكر/إجابة قصيرة مع إجابة نموذجية.
+- في الأنواع المقالية لا تضع اختيارات؛ أعد answer كنص واضح وrubric كمصفوفة عناصر.
 - مستوى الصعوبة مناسب تمامًا لطلاب {grade} وليس لأي صف آخر.
 - لا تستخدم أسئلة من صف ابتدائي أو إعدادي عند إعداد امتحان للمرحلة الثانوية.
 - لا تخلط بين الصف أو المادة أو الفصل الدراسي، ولا تضف موضوعات من خارج المرجع المطابق عند توفره.
