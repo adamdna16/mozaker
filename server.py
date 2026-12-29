@@ -256,7 +256,7 @@ THIRD_SECONDARY_TRACKS: dict[str, list[str]] = {
     "علمي رياضة": ["اللغة العربية", "اللغة الإنجليزية", "الرياضيات", "الكيمياء", "الفيزياء"],
 }
 
-CATALOG = {}
+CATALOG = {
     grade: filename
     for grade, filename in CURRICULUM_FILES.items()
     if os.path.isfile(os.path.join(CURRICULUM_DIR, filename))
