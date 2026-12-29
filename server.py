@@ -451,12 +451,18 @@ def chat_stream(req: ChatReq, request: Request):
         types.Content(role=role, parts=[types.Part(text=content)])
         for role, content in merged
     ]
+    effective_chat_language = req.response_language
+    if effective_chat_language == "auto":
+        arabic_chars = len(re.findall(r"[ء-ي]", message))
+        english_chars = len(re.findall(r"[A-Za-z]", message))
+        effective_chat_language = "en" if english_chars > arabic_chars else "ar"
+
     chat_system_prompt = SYSTEM_PROMPT
-    if req.response_language == "ar":
+    if effective_chat_language == "ar":
         chat_system_prompt += "\nأجب دائمًا بالعربية."
-    elif req.response_language == "en":
+    elif effective_chat_language == "en":
         chat_system_prompt += "\nAlways answer in clear English."
-    elif req.response_language == "both":
+    elif effective_chat_language == "both":
         chat_system_prompt += "\nAnswer in both English and Arabic, pairing key academic terms in both languages."
 
     def generate():
