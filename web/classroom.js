@@ -184,7 +184,7 @@ async function startLive() {
       if (data.type === "live_status") {
         liveActive = true;
         $("stopLive").disabled = false;
-        status("roomStatus", "Gemini Live متصل. اتكلم بشكل طبيعي، وتقدر تقاطع المدرس في أي وقت.");
+        status("roomStatus", "المدرس الصوتي متصل. اتكلم بشكل طبيعي، وتقدر تقاطع المدرس في أي وقت.");
         const sources = data.sources || [];
         $("liveSources").textContent = sources.length
           ? "مصادر الشرح: " + sources.map(x => x.title + "، ص " + x.page).join(" · ")
@@ -201,12 +201,12 @@ async function startLive() {
       } else if (data.type === "live_turn_complete") {
         $("teacherState").textContent = "المدرس خلص الجزء ده. اتكلم أو اسأل في أي وقت.";
       } else if (data.type === "live_error") {
-        status("roomStatus", data.message || "حصل خطأ في Gemini Live.");
+        status("roomStatus", data.message || "حصل خطأ في المدرس الصوتي.");
       }
     };
-    liveSocket.onerror = () => status("roomStatus", "اتصال Gemini Live حصل فيه خطأ.");
+    liveSocket.onerror = () => status("roomStatus", "اتصال المدرس الصوتي حصل فيه خطأ.");
     liveSocket.onclose = () => {
-      if (liveActive) status("roomStatus", "جلسة Gemini Live اتقفلت.");
+      if (liveActive) status("roomStatus", "جلسة المدرس الصوتي اتقفلت.");
       liveActive = false;
       $("startLive").disabled = false;
       $("stopLive").disabled = true;
@@ -214,7 +214,7 @@ async function startLive() {
     };
     await new Promise((resolve, reject) => {
       liveSocket.addEventListener("open", resolve, {once:true});
-      liveSocket.addEventListener("error", () => reject(new Error("تعذر فتح اتصال Gemini Live.")), {once:true});
+      liveSocket.addEventListener("error", () => reject(new Error("تعذر فتح اتصال المدرس الصوتي.")), {once:true});
     });
     const source = liveContext.createMediaStreamSource(liveStream);
     liveProcessor = liveContext.createScriptProcessor(2048, 1, 1);
@@ -231,7 +231,7 @@ async function startLive() {
     $("transcript").textContent = "";
     $("teacherState").textContent = "جلسة صوتية مباشرة مفتوحة.";
   } catch (error) {
-    status("roomStatus", error.message || "تعذر بدء Gemini Live.");
+    status("roomStatus", error.message || "تعذر بدء المدرس الصوتي.");
     await stopLive();
     $("startLive").disabled = false;
   }
