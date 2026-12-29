@@ -261,7 +261,7 @@ $("#f")?.addEventListener("submit", async (e) => {
     const d = await r.json();
     if (!d.id) throw new Error("رد السيرفر غير مفهوم. حاول تاني.");
     groundedFlag = Boolean(d.grounded);
-    title = `${subject} — ${grade} (${term})${topic ? " - " + topic : ""}`;
+    title = `${subject} — ${grade}${track ? " — " + track : ""} (${term})${topic ? " - " + topic : ""}`;
     await poll(d.id);
   } catch (err) {
     msg.textContent = err.message || "حصل خطأ.";
