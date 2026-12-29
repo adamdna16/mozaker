@@ -453,11 +453,11 @@ def chat_stream(req: ChatReq, request: Request):
     ]
     chat_system_prompt = SYSTEM_PROMPT
     if req.response_language == "ar":
-        chat_system_prompt += "\\nأجب دائمًا بالعربية."
+        chat_system_prompt += "\nأجب دائمًا بالعربية."
     elif req.response_language == "en":
-        chat_system_prompt += "\\nAlways answer in clear English."
+        chat_system_prompt += "\nAlways answer in clear English."
     elif req.response_language == "both":
-        chat_system_prompt += "\\nAnswer in both English and Arabic, pairing key academic terms in both languages."
+        chat_system_prompt += "\nAnswer in both English and Arabic, pairing key academic terms in both languages."
 
     def generate():
         last_chunk = None
