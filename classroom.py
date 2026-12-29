@@ -129,7 +129,7 @@ def _verify_teacher_response(
 اكتب الإجابة النهائية بلغة الشرح المطلوبة ({language})، أو باللغتين إذا كانت اللغة both."""
     try:
         response = client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL", "gemini-helium"),
+            model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
