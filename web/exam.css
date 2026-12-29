@@ -472,3 +472,16 @@
     margin-inline-start: 0;
   }
 }
+
+
+/* The branch selector is only shown for third secondary. */
+#trackField[hidden] { display: none !important; }
+@media (max-width: 640px) {
+  .exam-shell { width: min(100% - 20px, 1240px); }
+  .exam-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .exam-config { position: static; padding: 16px; }
+  .two-cols { grid-template-columns: minmax(0, 1fr); }
+  .paper { padding: 20px 14px; overflow-wrap: anywhere; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .acts > * { max-width: 100%; }
+}
