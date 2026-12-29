@@ -38,7 +38,8 @@ from security import (
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+from model_fallback import MODEL, generate_content_with_fallback, generate_content_stream_with_fallback
+
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 4000
 MAX_HISTORY_TURNS = 10
@@ -92,41 +93,6 @@ def get_client():
             from google import genai
             _client = genai.Client(api_key=api_key)
     return _client
-
-FALLBACK_MODELS = [
-    model for model in dict.fromkeys([
-        MODEL,
-        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.6-flash"),
-        "gemini-3.6-flash",
-        "gemini-3.5-flash-lite",
-    ]) if model
-]
-
-
-def generate_content_with_fallback(client: Any, *, contents: str, config: Any):
-    """Try the strongest configured model, then free-tier alternatives on quota/access/capacity errors."""
-    last_error = None
-    for model_name in FALLBACK_MODELS:
-        try:
-            return client.models.generate_content(
-                model=model_name, contents=contents, config=config
-            )
-        except Exception as exc:
-            last_error = exc
-            status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-            message = str(exc).lower()
-            retryable = status in (403, 404, 429, 500, 502, 503, 504) or any(
-                marker in message for marker in (
-                    "quota", "rate limit", "resource_exhausted", "too many requests",
-                    "permission_denied", "model not found", "unavailable", "overloaded",
-                )
-            )
-            if not retryable:
-                raise
-            logger.warning("Model unavailable or limited; trying fallback model. status=%s", status)
-    raise RuntimeError("تعذر الوصول إلى نماذج المساعد حاليًا.") from last_error
-
-
 
 # ============================================================
 # Application lifecycle and shared resources
@@ -506,14 +472,14 @@ def chat_stream(req: ChatReq, request: Request):
         last_chunk = None
         answer_parts: list[str] = []
         try:
-            stream = gemini_client.models.generate_content_stream(
-                model=MODEL,
+            stream_chunks = generate_content_stream_with_fallback(
+                gemini_client,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=chat_system_prompt,
                 ),
             )
-            for chunk in stream:
+            for chunk in stream_chunks:
                 last_chunk = chunk
                 chunk_text = getattr(chunk, "text", None)
                 if chunk_text:
