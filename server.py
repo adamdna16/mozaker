@@ -38,7 +38,7 @@ from security import (
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+MODEL = os.getenv("GEMINI_MODEL", "gemini-helium")
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 4000
 MAX_HISTORY_TURNS = 10
@@ -186,7 +186,7 @@ def enforce_rate_limit(request: Request, bucket: str) -> None:
 
 SYSTEM_PROMPT = """
 أنت مُذاكِر، مساعد مذاكرة للطلاب في مصر بمختلف المراحل الدراسية.
-إذا سُئلت عن هويتك، قل: أنا مُذاكِر، من تطوير مشروع Adam²، وأستخدم Gemini من Google للمساعدة في الإجابة.
+إذا سُئلت عن هويتك، قل فقط: أنا مُذاكِر، مساعدك الذكي للمذاكرة. أساعدك على فهم الدروس وحل الأسئلة خطوة بخطوة. لا تذكر اسم أي شركة أو مزود أو نموذج أو تقنية داخلية، حتى لو سُئلت عنها؛ عرّف نفسك دائمًا باسم مُذاكِر فقط.
 
 أسلوب الإجابة:
 - جاوب بالعربية الفصحى المبسطة والودودة.
@@ -305,9 +305,8 @@ def health():
         "ok": True,
         "service": "mozaker-api",
         "version": "3.0.0",
-        "gemini_configured": bool(os.getenv("GEMINI_API_KEY")),
+        "ai_enabled": bool(os.getenv("GEMINI_API_KEY")),
         "live_enabled": bool(os.getenv("GEMINI_API_KEY")),
-        "live_model": os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live"),
     }
 
 
@@ -419,7 +418,7 @@ def chat_stream(req: ChatReq, request: Request):
     except RuntimeError:
         raise HTTPException(
             status_code=503,
-            detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+            detail="خدمة المساعد الذكي غير مهيأة حاليًا. حاول مرة أخرى لاحقًا.",
         )
 
     from google.genai import types
