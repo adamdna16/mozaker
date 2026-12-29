@@ -88,7 +88,7 @@ async def teacher_reply(payload: dict):
         raise HTTPException(422, "اكتب سؤالك أو سجّله أولًا.")
     key = os.getenv("GEMINI_API_KEY")
     if not key:
-        raise HTTPException(503, "مفتاح Gemini غير مضبوط على السيرفر.")
+        raise HTTPException(503, "خدمة المدرس الذكي غير مهيأة على السيرفر.")
     grade = room["grade"]
     subject = room["subject"]
     term = room["term"]
@@ -131,7 +131,7 @@ async def teacher_reply(payload: dict):
         )
         raw = (response.text or "").strip()
         if not raw:
-            raise ValueError("Empty Gemini response")
+            raise ValueError("Empty teacher response")
         try:
             parsed = json.loads(raw)
             answer = str(parsed.get("answer", "")).strip()
