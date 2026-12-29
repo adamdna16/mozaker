@@ -179,6 +179,8 @@ class FakeReviewClient:
     models = FakeReviewModels()
 check("chat verifier fails closed when the answer cannot be confirmed",
       "مش قادر أتأكد" in server.verify_chat_answer(FakeReviewClient(), "حل المسألة", [], "المسودة"))
+check("chat verifier uses English for English-language refusal",
+      "I can’t verify" in server.verify_chat_answer(FakeReviewClient(), "solve this", [], "draft", "en"))
 classroom_review = classroom._verify_teacher_response(
     FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
     "مسودة إجابة", [], "", "both",
