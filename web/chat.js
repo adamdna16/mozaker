@@ -472,14 +472,15 @@
     const typer = startTyper(chat, state);
 
     try {
+      const payload = buildChatPayload(
+        fullText(last),
+        history,
+        responseLanguageSelect?.value || "auto",
+      );
       const r = await fetch(API_URL + "/chat_stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: fullText(last),
-          history,
-          response_language: responseLanguageSelect?.value || "auto",
-        }),
+        body: payload.body,
         signal: ctl.signal,
       });
       if (!r.ok || !r.body) {
