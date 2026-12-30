@@ -184,6 +184,10 @@ with TestClient(server.app) as c:
           len(cat["grades"]) == 12 and all(g["subjects"] for g in cat["grades"]))
     check("OCR endpoint remains available after curriculum cleanup",
           any(route.path == "/ocr" for route in server.app.routes))
+    check("PDF indexing and OCR/extraction/merge scripts are retained",
+          callable(curriculum.index_approved_books)
+          and all((Path(__file__).parent / name).is_file()
+                  for name in ("ocr_book.py", "merge_book.py", "merge_texts.py", "index_curriculum.py")))
 
     r = c.post("/ocr", files={"file": ("a.png", io.BytesIO(PNG), "image/png")})
     check("ocr without key -> 503", r.status_code == 503)
