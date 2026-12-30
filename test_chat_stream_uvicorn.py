@@ -14,12 +14,14 @@ import server
 def test_chat_stream_returns_body_through_uvicorn():
     # Keep the route and all real ASGI middleware, but replace the external model.
     os.environ["GEMINI_API_KEY"] = "uvicorn-regression-test"
-    server.get_client = lambda: SimpleNamespace()
-    server.generate_content_stream_with_fallback = lambda *args, **kwargs: iter([
-        SimpleNamespace(text="اختبار إجابة الشات")
-    ])
+    class FakeGeminiModels:
+        def generate_content_stream(self, **kwargs):
+            return iter([SimpleNamespace(text="اختبار إجابة الشات")])
+
+    fake_gemini_client = SimpleNamespace(models=FakeGeminiModels())
+    server.get_client = lambda: fake_gemini_client
     server.verify_chat_answer = lambda client, question, history, draft, language: (
-        "إجابة ناجحة من العميل الوهمي"
+        draft + " بعد المراجعة"
     )
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -49,7 +51,7 @@ def test_chat_stream_returns_body_through_uvicorn():
             timeout=10,
         )
         assert response.status_code == 200, response.text
-        assert response.text.strip() == "إجابة ناجحة من العميل الوهمي"
+        assert response.text.strip() == "اختبار إجابة الشات بعد المراجعة"
     finally:
         uvicorn_server.should_exit = True
         thread.join(timeout=10)
