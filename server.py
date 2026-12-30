@@ -539,7 +539,7 @@ def ocr(request: Request, file: UploadFile = File(...)):
         except RuntimeError:
             raise HTTPException(
                 status_code=503,
-                detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+                detail="خدمة الذكاء الاصطناعي غير مهيأة. تحقق من إعدادات الخدمة.",
             )
 
         from google.genai import types
@@ -999,7 +999,7 @@ def exam_start(req: ExamReq, request: Request):
     if not os.getenv("GEMINI_API_KEY"):
         raise HTTPException(
             status_code=503,
-            detail="خدمة الذكاء الاصطناعي غير مهيأة. راجع إعداد GEMINI_API_KEY.",
+            detail="خدمة الذكاء الاصطناعي غير مهيأة. تحقق من إعدادات الخدمة.",
         )
     if EXAM_EXECUTOR is None:
         raise HTTPException(status_code=503, detail="خدمة إنشاء الامتحانات غير جاهزة.")
