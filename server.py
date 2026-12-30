@@ -731,6 +731,7 @@ def apply_question_reviews(
         if (
             review.get("grade_appropriate") is not True
             or review.get("subject_relevant") is not True
+            or review.get("term_relevant") is not True
             or review.get("has_one_clear_answer") is not True
         ):
             continue
@@ -792,9 +793,10 @@ def verify_exam_questions(
 1) مناسب فعلًا للصف المحدد، وليس منقولًا من مستوى ابتدائي أو إعدادي أدنى عندما يكون الصف ثانويًا.
 2) متعلق بالمادة المحددة.
 3) له إجابة واحدة واضحة وغير ملتبسة.
-إذا كان السؤال لا يطابق المستوى أو المادة أو كان ملتبسًا، ارفضه.
+تحقق أيضًا من انتماء السؤال إلى الفصل الدراسي المحدد ({term})، وليس مجرد كونه من نفس الصف والمادة. لا تعتبر موضوعًا من الفصل الآخر مناسبًا. عند غياب مرجع رسمي مطابق للفصل، لا تخمّن ترتيب المنهج؛ ارفض أي سؤال لا يمكنك التأكد من توافقه مع الفصل المطلوب.
+إذا كان السؤال لا يطابق المستوى أو المادة أو الفصل الدراسي أو كان ملتبسًا، ارفضه.
 أعد JSON فقط بالشكل التالي:
-{{"reviews":[{{"index":0,"grade_appropriate":true,"subject_relevant":true,"has_one_clear_answer":true,"answer":0,"answer_correct":true}}]}}
+{{"reviews":[{{"index":0,"grade_appropriate":true,"subject_relevant":true,"term_relevant":true,"has_one_clear_answer":true,"answer":0,"answer_correct":true}}]}}
 answer هو رقم الاختيار الصحيح بدءًا من صفر. في صح/غلط: 0 تعني صح و1 تعني غلط.
 الأسئلة:
 {json.dumps(review_items, ensure_ascii=False)}"""
@@ -832,9 +834,14 @@ def make_batch(
         )
 
     prompt = f"""اكتب {amount} أسئلة امتحان في مادة {subject} لطلاب {grade} ({term}).
+بيانات الامتحان ملزمة: الصف={grade}؛ المادة={subject}؛ الفصل الدراسي={term}؛ الموضوع={topic or "متنوع"}.
 {RESPONSE_LANGUAGE_INSTRUCTIONS.get(response_language, RESPONSE_LANGUAGE_INSTRUCTIONS["ar"])}
 {topic_line}
 {source_text}
+قواعد الفصل الدراسي الصارمة:
+- أنشئ أسئلة من {term} فقط، ولا تستخدم أو تخلط أي درس أو وحدة تخص الفصل الآخر.
+- إذا كان هناك مرجع منهجي، التزم بالمقتطفات المطابقة للصف والمادة والفصل المحدد فقط.
+- إذا لم يوجد مرجع مطابق، أنشئ تدريبًا عامًا فقط في موضوعات يمكن التأكد من أنها ضمن الفصل المطلوب؛ إذا تعذر التأكد، قلّل عدد الأسئلة بدل اختراع توزيع المنهج.
 {KIND_TXT[kind]}
 أعد JSON فقط بهذا الشكل:
 {{"questions":[{{"type":"mcq","q":"نص السؤال","choices":["أ","ب","ج","د"],"answer":0}}]}}
