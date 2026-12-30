@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from typing import Any
 
@@ -58,7 +59,8 @@ def _status_code(exc: Exception):
     try:
         return int(status)
     except (TypeError, ValueError):
-        return None
+        match = re.search(r"\\b(500|503)\\b", str(exc))
+        return int(match.group(1)) if match else None
 
 
 def _generate_with_fallback(generate, *, streaming: bool):
