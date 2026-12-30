@@ -13,5 +13,5 @@ htmlcov/
 Thumbs.db
 store_name.txt
 data/*.pdf
-!data/curriculum/inbox/
-!data/curriculum/chunks.jsonl
+data/curriculum/inbox/
+data/curriculum/chunks.jsonl
