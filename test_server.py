@@ -44,8 +44,8 @@ check("arabic normalization strips diacritics",
       curriculum.normalize_arabic("الْمُعَلِّمُ أَكْرَمَ") == "المعلم اكرم")
 check("exam supports Arabic, English, and bilingual output",
       set(server.RESPONSE_LANGUAGE_INSTRUCTIONS) == {"ar", "en", "both"})
-check("default model is the strongest allowlisted free-tier model",
-      model_fallback.MODEL == "gemini-helium")
+check("default chat model is the stable primary model",
+      model_fallback.MODEL == "gemini-3.8-flash")
 check("fallback candidates contain only allowlisted free models",
       set(model_fallback.FALLBACK_MODELS).issubset(set(model_fallback.FREE_MODELS)))
 
@@ -54,26 +54,26 @@ class FakeFallbackModels:
         self.calls = []
     def generate_content(self, **kwargs):
         self.calls.append(kwargs["model"])
-        if kwargs["model"] == "gemini-helium":
-            raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
+        if kwargs["model"] == "gemini-3.8-flash":
+            raise RuntimeError("404 model not found")
         return SimpleNamespace(text="fallback-ok")
     def generate_content_stream(self, **kwargs):
         self.calls.append("stream:" + kwargs["model"])
-        if kwargs["model"] == "gemini-helium":
+        if kwargs["model"] == "gemini-3.8-flash":
             raise RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded")
         return iter([SimpleNamespace(text="stream-ok")])
 
 fake_models = FakeFallbackModels()
 fake_client = SimpleNamespace(models=fake_models)
 fallback_response = model_fallback.generate_content_with_fallback(fake_client, contents="test")
-check("text generation falls back after free-model quota error",
+check("text generation falls back after unavailable model error",
       fallback_response.text == "fallback-ok"
-      and fake_models.calls[:2] == ["gemini-helium", "gemini-3.8-flash"])
+      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-3.5-flash-lite"])
 fake_models.calls.clear()
 stream_response = model_fallback.generate_content_stream_with_fallback(fake_client, contents="test")
 check("streaming generation falls back before exposing a partial answer",
       len(stream_response) == 1 and stream_response[0].text == "stream-ok"
-      and fake_models.calls[:2] == ["stream:gemini-helium", "stream:gemini-3.8-flash"])
+      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-3.5-flash-lite"])
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:

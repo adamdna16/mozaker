@@ -418,7 +418,7 @@
       const data = await r.json();
       dot.classList.toggle("on", Boolean(data.ai_enabled));
       dot.classList.toggle("off", !data.ai_enabled);
-      st.textContent = data.ai_enabled ? "متصل وجاهز" : "متصل، لكن خدمة الذكاء الاصطناعي غير مفعّلة";
+      st.textContent = data.ai_enabled ? "متصل وجاهز" : "السيرفر متصل، لكن خدمة المساعد غير مهيأة؛ يلزم ضبط مفتاح API في إعدادات الاستضافة.";
     } catch {
       dot.classList.remove("on");
       dot.classList.add("off");

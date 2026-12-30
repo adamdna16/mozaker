@@ -1,4 +1,4 @@
-/* الفصل الذكي — واجهة السبورة المباشرة وGemini Live */
+/* الفصل الذكي — واجهة السبورة المباشرة وlive audio service */
 (() => {
   "use strict";
 
@@ -29,7 +29,7 @@
   let redoStack = [];
   let drawPillTimer = null;
 
-  // Gemini Live audio state
+  // live audio service audio state
   let liveSocket = null;
   let liveStream = null;
   let liveContext = null;
@@ -492,7 +492,7 @@
   canvas.addEventListener("pointerup", endDraw);
   canvas.addEventListener("pointercancel", endDraw);
 
-  /* ===== Rich AI Whiteboard Renderer (Gemini Live + HTTP Teacher) ===== */
+  /* ===== Rich AI Whiteboard Renderer (live audio service + HTTP Teacher) ===== */
   function resolveBoardColor(color) {
     const isChalk = $("boardBg").value === "chalk";
     if (!color) return isChalk ? "#fef08a" : "#1d3557";
@@ -740,7 +740,7 @@
     if (!$("classroomScreen").hidden) fitCanvas(true);
   });
 
-  /* ===== Gemini Live Audio + Live Whiteboard Engine ===== */
+  /* ===== live audio service Audio + Live Whiteboard Engine ===== */
   function encodePcm16(floatData, inputRate, targetRate = 16000) {
     const ratio = inputRate / targetRate;
     const outLen = Math.floor(floatData.length / ratio);
