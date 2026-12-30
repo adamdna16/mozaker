@@ -54,9 +54,9 @@ def generate_content_with_fallback(client: Any, *, contents: Any, config: Any = 
             )
         except Exception as exc:
             last_error = exc
+            _log_model_failure(model_name, exc)
             if not _is_retryable(exc):
                 raise
-            _log_model_failure(model_name, exc)
     raise RuntimeError("تعذر الوصول إلى خدمة الذكاء الاصطناعي حاليًا.") from last_error
 
 
