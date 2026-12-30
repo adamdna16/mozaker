@@ -373,18 +373,28 @@ def verify_chat_answer(
 {{"verified":true,"answer":"الإجابة النهائية"}}
 أو عند عدم القدرة على التحقق:
 {{"verified":false,"answer":""}}"""
-    response = generate_content_with_fallback(
-        client, contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0,
-        ),
-    )
-    payload = parse_json(response.text)
-    verified = payload.get("verified") is True
-    final_answer = sanitize_plain_text(payload.get("answer", ""), max_len=12000)
-    if verified and final_answer:
-        return final_answer
+    try:
+        response = generate_content_with_fallback(
+            client, contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0,
+            ),
+        )
+        payload = parse_json(response.text)
+        verified = payload.get("verified") is True
+        final_answer = sanitize_plain_text(payload.get("answer", ""), max_len=12000)
+        if verified and final_answer:
+            return final_answer
+    except Exception:
+        # A verifier outage must not discard a successfully generated draft.
+        # Keep the answer visible, clearly marked as not independently verified.
+        logger.exception("Chat answer verification failed; returning unverified draft")
+        if response_language == "en":
+            return draft + "\n\nNote: Independent verification was unavailable; please double-check this answer."
+        if response_language == "both":
+            return draft + "\n\nتنبيه: تعذر التحقق المستقل من الإجابة. Please double-check it."
+        return draft + "\n\nتنبيه: تعذر التحقق المستقل من الإجابة؛ يُرجى مراجعتها مع الكتاب."
     if response_language == "en":
         return "I can’t verify this answer confidently from the information available. Please share the full question or check it with your teacher."
     if response_language == "both":
