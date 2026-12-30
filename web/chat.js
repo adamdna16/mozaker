@@ -505,6 +505,7 @@
         state.full += dec.decode(value, { stream: true });
       }
       state.full += dec.decode();
+      state.full = state.full.replaceAll("[MOZAKER_KEEPALIVE]", "");
       if (!state.full.trim()) throw new Error("empty");
 
       const marker = "\n\n[MOZAKER_ERROR]";
