@@ -340,43 +340,37 @@ async def teacher_reply(req: TeacherRequest, request: Request):
 
             client = genai.Client(api_key=api_key)
             response = generate_content_with_fallback(
-            client,
-            contents=wrap_untrusted_text("student_question", question, max_len=1500),
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                response_mime_type="application/json",
-                temperature=0.45,
-            ),
-        )
+                client,
+                contents=wrap_untrusted_text("student_question", question, max_len=1500),
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    temperature=0.45,
+                ),
+            )
             raw = (response.text or "").strip()
             if not raw:
                 raise ValueError("Empty assistant response")
             answer, safe_actions = _parse_teacher_json(raw)
             answer, verified, board_actions_verified = _verify_teacher_response(
-            client,
-            grade,
-            subject,
-            question,
-            answer,
-            safe_actions,
-            curriculum_text,
-            room.get("response_language", "ar"),
-        )
-            if not verified:
-            safe_actions = []
-            elif not board_actions_verified:
-            safe_actions = []
+                client,
+                grade,
+                subject,
+                question,
+                answer,
+                safe_actions,
+                curriculum_text,
+                room.get("response_language", "ar"),
+            )
+            if not verified or not board_actions_verified:
+                safe_actions = []
             sources = [
-            {"title": item.get("title"), "page": item.get("page"), "source_url": item.get("source_url")}
-            for item in curriculum
-        ]
-        await broadcast(
-            room["code"],
-            {"type": "teacher", "answer": answer, "actions": safe_actions, "grade": grade, "sources": sources},
-        )
-        return {"answer": answer, "actions": safe_actions, "grade": grade, "sources": sources}
-        result = await run_in_threadpool(generate_and_verify)
-        answer, safe_actions, sources = result
+                {"title": item.get("title"), "page": item.get("page"), "source_url": item.get("source_url")}
+                for item in curriculum
+            ]
+            return answer, safe_actions, sources
+
+        answer, safe_actions, sources = await run_in_threadpool(generate_and_verify)
         await broadcast(
             room["code"],
             {"type": "teacher", "answer": answer, "actions": safe_actions, "grade": grade, "sources": sources},
