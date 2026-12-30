@@ -311,47 +311,67 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
-    """Reject oversized HTTP request bodies before JSON/multipart parsing."""
+class RequestSizeLimitMiddleware:
+    """Pure ASGI request-size guard that preserves the server's original receive channel."""
 
-    async def dispatch(self, request: Request, call_next):
-        if request.method in {"POST", "PUT", "PATCH"}:
-            max_bytes = MAX_UPLOAD_BODY_BYTES if request.url.path == "/ocr" else MAX_JSON_BODY_BYTES
-            content_length = request.headers.get("content-length")
-            if content_length is not None:
-                try:
-                    length_val = int(content_length)
-                except ValueError:
-                    return JSONResponse(
-                        status_code=400,
-                        content={"detail": "قيمة Content-Length غير صالحة."},
-                    )
-                if length_val < 0 or length_val > max_bytes:
-                    return JSONResponse(
-                        status_code=413,
-                        content={"detail": "حجم الطلب أكبر من المسموح به."},
-                    )
+    def __init__(self, app):
+        self.app = app
 
-            # Enforce the actual streamed body size even when Content-Length is absent
-            # or dishonest. Cache accepted bytes so downstream parsers can read them.
-            body = bytearray()
-            async for chunk in request.stream():
-                body.extend(chunk)
-                if len(body) > max_bytes:
-                    return JSONResponse(
-                        status_code=413,
-                        content={"detail": "حجم الطلب أكبر من المسموح به."},
-                    )
-            cached_body = bytes(body)
-            request._body = cached_body
-            # BaseHTTPMiddleware reads request.receive() after dispatch; replay the
-            # accepted body so downstream FastAPI/Pydantic parsing still works.
-            replayed = False
-            async def replay_body():
-                nonlocal replayed
-                if not replayed:
-                    replayed = True
-                    return {"type": "http.request", "body": cached_body, "more_body": False}
-                return {"type": "http.disconnect"}
-            request._receive = replay_body
-        return await call_next(request)
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("method") not in {"POST", "PUT", "PATCH"}:
+            await self.app(scope, receive, send)
+            return
+
+        max_bytes = MAX_UPLOAD_BODY_BYTES if scope.get("path") == "/ocr" else MAX_JSON_BODY_BYTES
+        headers = {key.lower(): value for key, value in scope.get("headers", [])}
+        content_length = headers.get(b"content-length")
+        if content_length is not None:
+            try:
+                length_val = int(content_length)
+            except (TypeError, ValueError):
+                response = JSONResponse(
+                    status_code=400,
+                    content={"detail": "قيمة Content-Length غير صالحة."},
+                )
+                await response(scope, receive, send)
+                return
+            if length_val < 0 or length_val > max_bytes:
+                response = JSONResponse(
+                    status_code=413,
+                    content={"detail": "حجم الطلب أكبر من المسموح به."},
+                )
+                await response(scope, receive, send)
+                return
+
+        # Buffer and cap the actual body, including chunked requests without
+        # Content-Length. Replay it once, then delegate to the original receive
+        # callable so StreamingResponse can still observe real disconnects.
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            if message["type"] != "http.request":
+                continue
+            body.extend(message.get("body", b""))
+            if len(body) > max_bytes:
+                response = JSONResponse(
+                    status_code=413,
+                    content={"detail": "حجم الطلب أكبر من المسموح به."},
+                )
+                await response(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+
+        cached_body = bytes(body)
+        replay_pending = True
+
+        async def replay_receive():
+            nonlocal replay_pending
+            if replay_pending:
+                replay_pending = False
+                return {"type": "http.request", "body": cached_body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay_receive, send)

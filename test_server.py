@@ -113,8 +113,7 @@ check("trusted proxy uses the last X-Forwarded-For address",
       security.safe_client_ip(proxy_request) == "203.0.113.9")
 security.TRUST_PROXY = old_trust_proxy
 
-async def oversized_without_content_length():
-    payload = b"x" * (security.MAX_JSON_BODY_BYTES + 1)
+async def run_size_middleware(payload):
     scope = {
         "type": "http", "http_version": "1.1", "method": "POST",
         "scheme": "http", "path": "/chat_stream", "raw_path": b"/chat_stream",
@@ -128,31 +127,26 @@ async def oversized_without_content_length():
             sent = True
             return {"type": "http.request", "body": payload, "more_body": False}
         return {"type": "http.disconnect"}
-    request = Request(scope, receive)
-    middleware = security.RequestSizeLimitMiddleware(lambda scope, receive, send: None)
-    response = await middleware.dispatch(request, lambda _request: asyncio.sleep(0, result=JSONResponse({"ok": True})))
-    return response.status_code
 
-check("request size middleware rejects oversized streamed body without Content-Length",
-      asyncio.run(oversized_without_content_length()) == 413)
+    messages = []
+    async def send(message):
+        messages.append(message)
 
-async def accepted_body_without_content_length():
-    scope = {
-        "type": "http", "http_version": "1.1", "method": "POST",
-        "scheme": "http", "path": "/chat_stream", "raw_path": b"/chat_stream",
-        "query_string": b"", "headers": [], "server": ("test", 80),
-        "client": ("127.0.0.1", 12345),
-    }
-    async def receive():
-        return {"type": "http.request", "body": b'{"message":"hello"}', "more_body": False}
-    request = Request(scope, receive)
-    middleware = security.RequestSizeLimitMiddleware(lambda scope, receive, send: None)
-    async def downstream(req):
-        return JSONResponse({"body": (await req.body()).decode("utf-8")})
-    response = await middleware.dispatch(request, downstream)
-    return response.status_code, response.body
+    async def downstream(inner_scope, inner_receive, inner_send):
+        request_message = await inner_receive()
+        response = JSONResponse({"body": request_message["body"].decode("utf-8")})
+        await response(inner_scope, inner_receive, inner_send)
 
-status, cached_body = asyncio.run(accepted_body_without_content_length())
+    middleware = security.RequestSizeLimitMiddleware(downstream)
+    await middleware(scope, receive, send)
+    status = next(message["status"] for message in messages if message["type"] == "http.response.start")
+    body = b"".join(message.get("body", b"") for message in messages if message["type"] == "http.response.body")
+    return status, body
+
+status, _ = asyncio.run(run_size_middleware(b"x" * (security.MAX_JSON_BODY_BYTES + 1)))
+check("request size middleware rejects oversized streamed body without Content-Length", status == 413)
+
+status, cached_body = asyncio.run(run_size_middleware(b'{"message":"hello"}'))
 check("accepted streamed request body remains available downstream",
       status == 200 and b"hello" in cached_body)
 
