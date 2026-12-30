@@ -49,7 +49,7 @@ check("default chat model is the stable primary model",
 check("fallback candidates contain only allowlisted free models",
       set(model_fallback.FALLBACK_MODELS).issubset(set(model_fallback.FREE_MODELS)))
 
-check("fallback list uses documented Free Tier models and excludes restricted 3.6 Flash",
+check("fallback list uses documented Free Tier models including temporary 3.6 Flash access",
       model_fallback.FALLBACK_MODELS == (
           "gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash",
           "gemini-4-hydrogen", "gemini-3.5-flash-lite"
