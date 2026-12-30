@@ -3,6 +3,7 @@ const path = require("path");
 const src = fs.readFileSync(path.join(__dirname, "web", "exam.js"), "utf8");
 const htmlSrc = fs.readFileSync(path.join(__dirname, "web", "exam.html"), "utf8");
 const cssSrc = fs.readFileSync(path.join(__dirname, "web", "exam.css"), "utf8");
+const chatSrc = fs.readFileSync(path.join(__dirname, "web", "chat.js"), "utf8");
 if (!htmlSrc.includes('<select id="kindSelect">') ||
     !["explain", "justify", "essay", "short", "all"].every((kind) => htmlSrc.includes('value="' + kind + '"'))) {
   throw new Error("exam page is missing written-question type controls");
@@ -10,8 +11,14 @@ if (!htmlSrc.includes('<select id="kindSelect">') ||
 if (!src.includes('const kind = $("#kindSelect")?.value || "mcq"') ||
     !src.includes('className = "written-answer"') ||
     !src.includes('className = "manual-review-note"') ||
-    !cssSrc.includes(".written-answer")) {
-  throw new Error("exam frontend is missing written-answer rendering or styling");
+    !src.includes('className = "written-review"') ||
+    !src.includes('if (quizGraded)') ||
+    src.includes("showKey") ||
+    !cssSrc.includes(".written-answer") ||
+    !chatSrc.includes('attachment.text.slice(0, 6000)') ||
+    !chatSrc.includes('r.status === 422') ||
+    !chatSrc.includes("الرسالة أو سجل المحادثة طويل جدًا")) {
+  throw new Error("exam/chat frontend is missing grading review or OCR/422 handling");
 }
 
 function makeEnv(fetchImpl) {
