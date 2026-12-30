@@ -9,12 +9,13 @@ from typing import Any
 
 logger = logging.getLogger("mozaker.models")
 
-# Keep this list to models currently documented as available on the Gemini API
-# Free Tier. Gemini 3.6 Flash is intentionally excluded: Google restricts
-# new/inactive projects and has announced its retirement.
+# Models documented as available on the Gemini API Free Tier.
+# Gemini 3.6 Flash is temporary: only existing active projects retain access,
+# and Google schedules its permanent shutdown for January 28, 2027.
 FREE_MODELS = (
     "gemini-3.8-flash",
     "gemini-helium",
+    "gemini-3.6-flash",
     "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
 )
