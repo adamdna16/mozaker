@@ -25,4 +25,5 @@
   }
 
   globalThis.buildChatPayload = buildChatPayload;
+  if (typeof module !== "undefined" && module.exports) module.exports = buildChatPayload;
 })();
