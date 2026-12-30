@@ -23,8 +23,9 @@ if (!src.includes('const kind = $("#kindSelect")?.value || "mcq"') ||
 
 function makeEnv(fetchImpl) {
   const els = {};
-  const mk = () => ({ hidden:false, textContent:"", value:"", style:{}, disabled:false, checked:true,
-    classList:{toggle(){}}, append(){}, replaceChildren(){}, addEventListener(){}, focus(){}, select(){}, scrollIntoView(){} });
+  const mk = () => ({ hidden:false, textContent:"", value:"", style:{}, disabled:false, checked:true, children:[],
+    classList:{toggle(){}, add(){}, remove(){}}, append(...items){ this.children.push(...items); },
+    replaceChildren(){ this.children = []; }, addEventListener(){}, setAttribute(){}, focus(){}, select(){}, scrollIntoView(){} });
   const document = {
     querySelector(s){ return els[s] || (els[s] = mk()); },
     createElement(){ return mk(); }
@@ -32,7 +33,7 @@ function makeEnv(fetchImpl) {
   const ctx = { document, location:{protocol:"http:", origin:"http://t"}, fetch:fetchImpl,
     setTimeout:(f)=>setTimeout(f,0), console, JSON, Math, parseInt, Array, Object, Error, Promise, encodeURIComponent, window:{print(){}}, navigator:{} };
   vm.createContext(ctx);
-  vm.runInContext(src + "\n;this.__poll=poll;this.__apiError=apiError;this.__get=()=>({q:questions});", ctx);
+  vm.runInContext(src + "\n;this.__poll=poll;this.__apiError=apiError;this.__get=()=>({q:questions});this.__renderQuiz=(items,graded)=>{questions=items;quizGraded=graded;render();};", ctx);
   return { ctx, els };
 }
 const resp = (status, body) => ({ ok: status < 400, status, json: async () => body });
@@ -73,6 +74,18 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
   check("apiError string detail", await ctx.__apiError(resp(503, { detail: "السيرفر مشغول" }), "fb") === "السيرفر مشغول");
   check("apiError list detail (422)", /غير صحيحة/.test(await ctx.__apiError(resp(422, { detail: [{ loc: [] }] }), "fb")));
   check("apiError non-JSON falls back", await ctx.__apiError({ json: async () => { throw new Error("x"); } }, "fb") === "fb");
+
+  // 7) written answer and rubric are revealed only after grading
+  ({ ctx, els } = makeEnv(async () => resp(200, {})));
+  const written = { type:"essay", q:"اشرح", answer:"الإجابة النموذجية", rubric:["العنصر الأول","العنصر الثاني"] };
+  ctx.__renderQuiz([written], false);
+  const beforeGrade = els["#qs"].children[0].children.some((node) => node.className === "written-review");
+  ctx.__renderQuiz([written], true);
+  const afterGrade = els["#qs"].children[0].children.find((node) => node.className === "written-review");
+  check("written model answer stays hidden before grading", !beforeGrade);
+  check("written model answer and rubric appear after grading",
+    Boolean(afterGrade) && afterGrade.children.some((node) => node.textContent === "الإجابة النموذجية")
+    && afterGrade.children.some((node) => node.children?.length === 2));
 
   console.log(`\n${pass}/${pass + fail} passed`);
   process.exit(fail ? 1 : 0);
