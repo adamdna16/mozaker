@@ -484,13 +484,29 @@ def chat_stream(req: ChatReq, request: Request):
             # A second model pass checks the draft before it reaches the student.
             yield verify_chat_answer(gemini_client, message, req.history, draft, req.response_language)
         except Exception:
-            logger.exception("Chat generation or verification failed")
+            request_id = getattr(request.state, "request_id", "unknown")
+            logger.exception("Chat generation failed request_id=%s", request_id)
+            # The stream has already started, so HTTP status cannot be changed here.
+            # Send the marker already understood by web/chat.js so the UI treats
+            # this as a failed request instead of saving it as a successful answer.
             if req.response_language == "en":
-                yield "I couldn’t verify the answer reliably. Please rephrase the question or check it with your teacher."
+                error_message = (
+                    "The chat service could not generate a response. "
+                    "Please try again. If it keeps failing, share this reference: "
+                    + str(request_id)
+                )
             elif req.response_language == "both":
-                yield "I couldn’t verify the answer reliably. مش قادر أتأكد من الإجابة بشكل موثوق. Please share the full question / ابعت السؤال كامل."
+                error_message = (
+                    "The chat service could not generate a response. "
+                    "تعذر توليد الرد حاليًا. حاول مرة أخرى. Reference: "
+                    + str(request_id)
+                )
             else:
-                yield "مش قادر أتأكد من الإجابة بشكل موثوق دلوقتي. جرّب صياغة السؤال أو راجع معلمك."
+                error_message = (
+                    "تعذر توليد الرد حاليًا. حاول مرة أخرى بعد قليل. "
+                    "رقم متابعة المشكلة: " + str(request_id)
+                )
+            yield "\\n\\n[MOZAKER_ERROR]" + error_message
         finally:
             usage = getattr(last_chunk, "usage_metadata", None)
             if usage:
