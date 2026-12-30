@@ -506,7 +506,7 @@ def chat_stream(req: ChatReq, request: Request):
                     "تعذر توليد الرد حاليًا. حاول مرة أخرى بعد قليل. "
                     "رقم متابعة المشكلة: " + str(request_id)
                 )
-            yield "\\n\\n[MOZAKER_ERROR]" + error_message
+            yield "\n\n[MOZAKER_ERROR]" + error_message
         finally:
             usage = getattr(last_chunk, "usage_metadata", None)
             if usage:
