@@ -58,6 +58,11 @@ check("fallback list uses documented Free Tier models and excludes restricted 3.
 
 # HTTP 500/503 retries the same model after 1s and 3s before fallback.
 from unittest.mock import patch
+class Synthetic503Error(Exception):
+    status_code = 503
+    def __str__(self):
+        return "503 UNAVAILABLE overloaded"
+
 class RetryThenFallbackModels:
     def __init__(self):
         self.calls = []
@@ -65,7 +70,7 @@ class RetryThenFallbackModels:
         model = kwargs["model"]
         self.calls.append(model)
         if model == model_fallback.MODEL:
-            raise SimpleNamespace(status_code=503, __str__=lambda self: "overloaded")
+            raise Synthetic503Error()
         return SimpleNamespace(text="backup-ok")
 retry_models = RetryThenFallbackModels()
 with patch.object(model_fallback.time, "sleep") as sleep_mock:
