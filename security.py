@@ -71,9 +71,10 @@ def safe_client_ip(request: Request) -> str:
     if TRUST_PROXY:
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded:
-            first = forwarded.split(",", 1)[0].strip()
-            if first and len(first) <= 64:
-                return first
+            # The trusted proxy appends its observed client address last.
+            forwarded_ip = forwarded.split(",")[-1].strip()
+            if forwarded_ip and len(forwarded_ip) <= 64:
+                return forwarded_ip
     return request.client.host if request.client else "unknown"
 
 
@@ -330,4 +331,27 @@ class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
                         status_code=413,
                         content={"detail": "حجم الطلب أكبر من المسموح به."},
                     )
+
+            # Enforce the actual streamed body size even when Content-Length is absent
+            # or dishonest. Cache accepted bytes so downstream parsers can read them.
+            body = bytearray()
+            async for chunk in request.stream():
+                body.extend(chunk)
+                if len(body) > max_bytes:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"detail": "حجم الطلب أكبر من المسموح به."},
+                    )
+            cached_body = bytes(body)
+            request._body = cached_body
+            # BaseHTTPMiddleware reads request.receive() after dispatch; replay the
+            # accepted body so downstream FastAPI/Pydantic parsing still works.
+            replayed = False
+            async def replay_body():
+                nonlocal replayed
+                if not replayed:
+                    replayed = True
+                    return {"type": "http.request", "body": cached_body, "more_body": False}
+                return {"type": "http.disconnect"}
+            request._receive = replay_body
         return await call_next(request)

@@ -15,6 +15,8 @@ import classroom
 import server
 import model_fallback
 from fastapi.testclient import TestClient
+from starlette.requests import Request
+from fastapi.responses import JSONResponse
 
 PNG = bytes([137, 80, 78, 71, 13, 10, 26, 10]) + b"0" * 32
 results = []
@@ -100,8 +102,64 @@ check("gemini live sends tool_response back for all calls",
       and sess_mock.responses[0]["response"]["status"] == "drawn"
       and sess_mock.responses[2]["response"]["status"] == "ignored")
 
+# --- Request-size and proxy identity regressions ---
+proxy_request = SimpleNamespace(
+    headers={"x-forwarded-for": "198.51.100.7, 203.0.113.9"},
+    client=SimpleNamespace(host="127.0.0.1"),
+)
+old_trust_proxy = security.TRUST_PROXY
+security.TRUST_PROXY = True
+check("trusted proxy uses the last X-Forwarded-For address",
+      security.safe_client_ip(proxy_request) == "203.0.113.9")
+security.TRUST_PROXY = old_trust_proxy
+
+async def oversized_without_content_length():
+    payload = b"x" * (security.MAX_JSON_BODY_BYTES + 1)
+    scope = {
+        "type": "http", "http_version": "1.1", "method": "POST",
+        "scheme": "http", "path": "/chat_stream", "raw_path": b"/chat_stream",
+        "query_string": b"", "headers": [], "server": ("test", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    sent = False
+    async def receive():
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": payload, "more_body": False}
+        return {"type": "http.disconnect"}
+    request = Request(scope, receive)
+    middleware = security.RequestSizeLimitMiddleware(lambda scope, receive, send: None)
+    response = await middleware.dispatch(request, lambda _request: asyncio.sleep(0, result=JSONResponse({"ok": True})))
+    return response.status_code
+
+check("request size middleware rejects oversized streamed body without Content-Length",
+      asyncio.run(oversized_without_content_length()) == 413)
+
+async def accepted_body_without_content_length():
+    scope = {
+        "type": "http", "http_version": "1.1", "method": "POST",
+        "scheme": "http", "path": "/chat_stream", "raw_path": b"/chat_stream",
+        "query_string": b"", "headers": [], "server": ("test", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    async def receive():
+        return {"type": "http.request", "body": b'{"message":"hello"}', "more_body": False}
+    request = Request(scope, receive)
+    middleware = security.RequestSizeLimitMiddleware(lambda scope, receive, send: None)
+    async def downstream(req):
+        return JSONResponse({"body": (await req.body()).decode("utf-8")})
+    response = await middleware.dispatch(request, downstream)
+    return response.status_code, response.body
+
+status, cached_body = asyncio.run(accepted_body_without_content_length())
+check("accepted streamed request body remains available downstream",
+      status == 200 and b"hello" in cached_body)
+
 # --- FastAPI API & Security Headers tests ---
 with TestClient(server.app) as c:
+    health = c.get("/health").json()
+    check("health exposes the ai_enabled flag consumed by chat UI", "ai_enabled" in health and isinstance(health["ai_enabled"], bool))
     h = c.get("/health")
     check("health ok v3", h.json()["ok"] is True and h.json()["version"] == "3.0.0")
     check("security headers present",
@@ -115,19 +173,23 @@ with TestClient(server.app) as c:
           len(cat["grades"]) == 12 and all("subjects" in g and g["subjects"] for g in cat["grades"]))
     check("catalog exposes term-specific curriculum availability",
           all("indexed_terms" in g for g in cat["grades"]))
-    check("arabic_g1 is assigned to first preparatory, not first primary",
-          server.CATALOG.get("الصف الأول الإعدادي") == "arabic_g1.txt"
-          and server.CATALOG.get("الصف الأول الابتدائي") != "arabic_g1.txt")
-    check("arabic_g3 remains assigned to third primary",
-          server.CATALOG.get("الصف الثالث الابتدائي") == "arabic_g3.txt")
-    check("arabic_g4 is assigned to fifth primary, not fourth primary",
-          server.CATALOG.get("الصف الخامس الابتدائي") == "arabic_g4.txt"
-          and server.CATALOG.get("الصف الرابع الابتدائي") != "arabic_g4.txt")
-    check("legacy Arabic books are first-term only",
-          curriculum.has_indexed_curriculum("الصف الأول الإعدادي", "اللغة العربية", "الترم الأول")
-          and not curriculum.has_indexed_curriculum("الصف الأول الإعدادي", "اللغة العربية", "الترم الثاني"))
-    check("second-term retrieval never falls back to first-term legacy material",
-          curriculum.retrieve_context("الصف الأول الإعدادي", "اللغة العربية", "الترم الثاني", "الفاعل") == [])
+    from pathlib import Path
+    legacy_text_dir = Path(__file__).parent / "data" / "data" / "texts"
+    check("legacy curriculum files and APIs are removed",
+          not list(legacy_text_dir.glob("*.txt"))
+          and not hasattr(server, "CURRICULUM_FILES")
+          and not hasattr(server, "CATALOG")
+          and not hasattr(server, "find_text")
+          and not hasattr(server, "load_chunks")
+          and not hasattr(curriculum, "LEGACY_GRADE_MAP"))
+    check("exam catalog remains available without local text files",
+          len(cat["grades"]) == 12 and all(g["subjects"] for g in cat["grades"]))
+    check("OCR endpoint remains available after curriculum cleanup",
+          any(getattr(route, "path", None) == "/ocr" for route in server.app.routes))
+    check("PDF indexing and OCR/extraction/merge scripts are retained",
+          callable(curriculum.index_approved_books)
+          and all((Path(__file__).parent / name).is_file()
+                  for name in ("ocr_book.py", "merge_book.py", "merge_texts.py", "index_curriculum.py")))
 
     r = c.post("/ocr", files={"file": ("a.png", io.BytesIO(PNG), "image/png")})
     check("ocr without key -> 503", r.status_code == 503)
@@ -135,6 +197,8 @@ with TestClient(server.app) as c:
     check("ocr non-image -> 415", r.status_code == 415)
     r = c.post("/chat_stream", json={"message": "hi"})
     check("chat without key -> 503", r.status_code == 503)
+    r = c.post("/chat_stream", json={"message": "x" * 6000, "history": [{"role": "user", "content": "y" * 3000}]})
+    check("chat accepts OCR-sized message plus student question and history", r.status_code == 503)
     r = c.post("/chat_stream", json={"message": "hi", "unexpected_field": 1})
     check("extra JSON fields rejected -> 422", r.status_code == 422)
     r = c.post("/chat_stream", json={"message": "hi", "response_language": "invalid"})
@@ -199,15 +263,15 @@ review_candidates = [
 ]
 review_results = [
     {"index": 0, "grade_appropriate": True, "subject_relevant": True,
-     "has_one_clear_answer": True, "term_relevant": True, "answer": 2},
+     "has_one_clear_answer": True, "term_relevant": True, "answer": 0},
     {"index": 1, "grade_appropriate": False, "subject_relevant": True,
      "has_one_clear_answer": True, "term_relevant": True, "answer": 1},
     {"index": 2, "grade_appropriate": True, "subject_relevant": True,
      "has_one_clear_answer": True, "term_relevant": True, "answer": True},
 ]
 reviewed = server.apply_question_reviews(review_candidates, review_results)
-check("independent review corrects a wrong answer key",
-      len(reviewed) == 1 and reviewed[0]["answer"] == 2)
+check("independent review confirms the generated objective answer",
+      len(reviewed) == 1 and reviewed[0]["answer"] == 0)
 check("review rejects wrong-grade, malformed, and unreviewed questions",
       len(reviewed) == 1 and reviewed[0]["q"] == "سؤال متعدد")
 check("review rejects questions explicitly marked as belonging to the other term",
@@ -215,6 +279,38 @@ check("review rejects questions explicitly marked as belonging to the other term
           "index": 0, "grade_appropriate": True, "subject_relevant": True,
           "term_relevant": False, "has_one_clear_answer": True, "answer": 0,
       }]) == [])
+check("objective question is rejected when reviewer answer differs from generator",
+      server.apply_question_reviews([review_candidates[0]], [{
+          "index": 0, "grade_appropriate": True, "subject_relevant": True,
+          "term_relevant": True, "has_one_clear_answer": True, "answer": 2,
+      }]) == [])
+
+# Verify the reviewer receives model answers only for written questions.
+objective_and_written = [
+    {"type": "mcq", "q": "اختيار", "choices": ["أ", "ب", "ج", "د"], "answer": 0},
+    {"type": "essay", "q": "مقال", "answer": "نموذج الإجابة الكتابية", "rubric": ["عنصر أ"]},
+]
+captured_review_prompt = {}
+old_get_client = server.get_client
+old_generate = server.generate_content_with_fallback
+server.get_client = lambda: object()
+def capture_exam_review(_client, contents, config):
+    captured_review_prompt["text"] = contents
+    return SimpleNamespace(text='{"reviews":['
+        '{"index":0,"grade_appropriate":true,"subject_relevant":true,"term_relevant":true,"has_one_clear_answer":true,"answer":0},'
+        '{"index":1,"grade_appropriate":true,"subject_relevant":true,"term_relevant":true,"has_one_clear_answer":true,"answer_correct":true}]}')
+server.generate_content_with_fallback = capture_exam_review
+try:
+    reviewed_payload = server.verify_exam_questions(
+        "الصف الأول الإعدادي", "العلوم", "الترم الأول", "", objective_and_written
+    )
+finally:
+    server.get_client = old_get_client
+    server.generate_content_with_fallback = old_generate
+check("exam reviewer receives written model answer but no objective proposed answer",
+      len(reviewed_payload) == 2
+      and '"proposed_answer": "نموذج الإجابة الكتابية"' in captured_review_prompt["text"]
+      and '"proposed_answer": 0' not in captured_review_prompt["text"])
 
 
 os.environ["GEMINI_API_KEY"] = "dummy"
@@ -241,6 +337,19 @@ classroom_review = classroom._verify_teacher_response(
 )
 check("classroom verifier rejects unconfirmed explanations",
       classroom_review[1] is False and classroom_review[2] is False and "مش قادر أتأكد" in classroom_review[0])
+check("teacher Gemini work is routed through Starlette threadpool",
+      callable(classroom.run_in_threadpool) and asyncio.iscoroutinefunction(classroom.teacher_reply))
+check("live session limits are configured",
+      gemini_live.MAX_ACTIVE_LIVE_SESSIONS >= 1 and gemini_live.MAX_LIVE_SESSION_SECONDS >= 60)
+check("chat and exam use a shared bounded curriculum context length",
+      server.MAX_CURRICULUM_CONTEXT_CHARS == 4000)
+check("teacher model calls run in Starlette threadpool",
+      "await run_in_threadpool(generate_and_verify)" in __import__("inspect").getsource(classroom.teacher_reply))
+check("live open rate limit is configured per client IP",
+      classroom.LIVE_OPEN_RATE_LIMIT >= 1
+      and classroom._limiter.check("classroom_live_open_test", "203.0.113.88", 2, 60)[0]
+      and classroom._limiter.check("classroom_live_open_test", "203.0.113.88", 2, 60)[0]
+      and not classroom._limiter.check("classroom_live_open_test", "203.0.113.88", 2, 60)[0])
 
 with TestClient(server.app) as c:
     jid = c.post("/exam/start", json={
@@ -258,8 +367,8 @@ with TestClient(server.app) as c:
         time.sleep(0.1)
     check("partial job reaches terminal 'partial' (2/3)", s["status"] == "partial" and s["done"] == 2 and s["total"] == 3)
     check("exam worker receives bilingual output setting", "both" in seen_languages)
-    check("fifth-primary legacy Arabic file loaded",
-          bool(server.load_chunks(server.CATALOG["الصف الخامس الابتدائي"])))
+    check("exam completes as general practice without legacy curriculum files",
+          s["status"] == "partial" and s["grounded"] is False)
 
     jid2 = c.post("/exam/start", json={
         "grade": "الصف الثاني الثانوي",

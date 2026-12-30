@@ -20,7 +20,6 @@ ROOT = BASE / "data" / "curriculum"
 INBOX = ROOT / "inbox"
 MANIFEST = ROOT / "manifest.json"
 INDEX = ROOT / "chunks.jsonl"
-LEGACY_TEXTS = BASE / "data" / "data" / "texts"
 CHUNK_CHARS = 1400
 OVERLAP = 180
 
@@ -31,16 +30,6 @@ _WORD_RE = re.compile(r"[\w\u0600-\u06ff]+")
 _INDEX_LOCK = threading.Lock()
 _INDEX_CACHE: list[dict[str, Any]] = []
 _INDEX_SIG: tuple[int, int] | None = None
-
-LEGACY_GRADE_MAP = {
-    # Verified against the source files' own syllabus headings.
-    "الصف الأول الإعدادي": ("arabic_g1.txt", "كتاب اللغة العربية - الصف الأول الإعدادي (ملف محلي)"),
-    "الصف الثالث الابتدائي": ("arabic_g3.txt", "كتاب اللغة العربية - الصف الثالث الابتدائي (ملف محلي)"),
-    "الصف الخامس الابتدائي": ("arabic_g4.txt", "كتاب اللغة العربية - الصف الخامس الابتدائي (ملف محلي)"),
-    # Unambiguous aliases retained for older clients.
-    "الصف الثالث": ("arabic_g3.txt", "كتاب اللغة العربية - الصف الثالث الابتدائي (اسم قديم)"),
-    "الصف الخامس": ("arabic_g4.txt", "كتاب اللغة العربية - الصف الخامس الابتدائي (اسم قديم)"),
-}
 
 
 def normalize_arabic(text: str) -> str:
@@ -183,56 +172,7 @@ def has_indexed_curriculum(grade: str, subject: str, term: str | None = None) ->
         if row.get("grade") == grade and row.get("subject") == subject:
             if term is None or row.get("term") == term:
                 return True
-    if subject == "اللغة العربية" and grade in LEGACY_GRADE_MAP:
-        # Bundled legacy text files contain first-term material only.
-        if term is not None and term not in ("الترم الأول", "الفصل الدراسي الأول"):
-            return False
-        filename, _ = LEGACY_GRADE_MAP[grade]
-        return (LEGACY_TEXTS / filename).is_file()
     return False
-
-
-def _retrieve_legacy_arabic(
-    grade: str, query: str, term: str, limit: int
-) -> list[dict[str, Any]]:
-    if term not in ("الترم الأول", "الفصل الدراسي الأول"):
-        return []
-    entry = LEGACY_GRADE_MAP.get(grade)
-    if not entry:
-        return []
-    filename, title = entry
-    full_path = LEGACY_TEXTS / filename
-    if not full_path.is_file():
-        return []
-    try:
-        raw_text = full_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    chunks = _split(raw_text)
-    if not chunks:
-        return []
-    terms = {normalize_arabic(w) for w in _WORD_RE.findall(query) if len(w) > 2}
-    scored: list[tuple[int, int, str]] = []
-    for idx, chunk in enumerate(chunks):
-        norm = normalize_arabic(chunk)
-        score = sum(norm.count(t) for t in terms) if terms else 0
-        if score:
-            scored.append((score, idx, chunk))
-    scored.sort(key=lambda item: item[0], reverse=True)
-    selected = scored[:limit]
-    return [
-        {
-            "grade": grade,
-            "subject": "اللغة العربية",
-            "term": "غير محدد",
-            "title": title,
-            "source_url": "",
-            "page": idx + 1,
-            "text": chunk,
-            "origin": "local_text",
-        }
-        for _, idx, chunk in selected
-    ]
 
 
 def retrieve_context(
@@ -258,6 +198,4 @@ def retrieve_context(
             {k: v for k, v in row.items() if k != "_norm"}
             for _, row in scored[:bounded_limit]
         ]
-    if subject == "اللغة العربية":
-        return _retrieve_legacy_arabic(grade, query, term, bounded_limit)
     return []

@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from curriculum import retrieve_context
 from model_fallback import MODEL, generate_content_with_fallback
@@ -41,6 +42,7 @@ ROOM_TTL = max(600, int(os.getenv("ROOM_TTL_SECONDS", str(6 * 60 * 60))))
 MAX_ROOMS = max(20, int(os.getenv("MAX_ROOMS", "500")))
 TEACHER_RATE_LIMIT = max(1, int(os.getenv("CLASSROOM_TEACHER_RATE_LIMIT", "8")))
 CREATE_RATE_LIMIT = max(1, int(os.getenv("CLASSROOM_CREATE_RATE_LIMIT", "12")))
+LIVE_OPEN_RATE_LIMIT = max(1, int(os.getenv("CLASSROOM_LIVE_OPEN_RATE_LIMIT", "3")))
 ALLOWED_WS_ORIGINS = [
     item.strip()
     for item in os.getenv(
@@ -332,41 +334,43 @@ async def teacher_reply(req: TeacherRequest, request: Request):
     )
 
     try:
-        from google import genai
-        from google.genai import types
+        def generate_and_verify():
+            from google import genai
+            from google.genai import types
 
-        client = genai.Client(api_key=api_key)
-        response = generate_content_with_fallback(
-            client,
-            contents=wrap_untrusted_text("student_question", question, max_len=1500),
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                response_mime_type="application/json",
-                temperature=0.45,
-            ),
-        )
-        raw = (response.text or "").strip()
-        if not raw:
-            raise ValueError("Empty assistant response")
-        answer, safe_actions = _parse_teacher_json(raw)
-        answer, verified, board_actions_verified = _verify_teacher_response(
-            client,
-            grade,
-            subject,
-            question,
-            answer,
-            safe_actions,
-            curriculum_text,
-            room.get("response_language", "ar"),
-        )
-        if not verified:
-            safe_actions = []
-        elif not board_actions_verified:
-            safe_actions = []
-        sources = [
-            {"title": item.get("title"), "page": item.get("page"), "source_url": item.get("source_url")}
-            for item in curriculum
-        ]
+            client = genai.Client(api_key=api_key)
+            response = generate_content_with_fallback(
+                client,
+                contents=wrap_untrusted_text("student_question", question, max_len=1500),
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    temperature=0.45,
+                ),
+            )
+            raw = (response.text or "").strip()
+            if not raw:
+                raise ValueError("Empty assistant response")
+            answer, safe_actions = _parse_teacher_json(raw)
+            answer, verified, board_actions_verified = _verify_teacher_response(
+                client,
+                grade,
+                subject,
+                question,
+                answer,
+                safe_actions,
+                curriculum_text,
+                room.get("response_language", "ar"),
+            )
+            if not verified or not board_actions_verified:
+                safe_actions = []
+            sources = [
+                {"title": item.get("title"), "page": item.get("page"), "source_url": item.get("source_url")}
+                for item in curriculum
+            ]
+            return answer, safe_actions, sources
+
+        answer, safe_actions, sources = await run_in_threadpool(generate_and_verify)
         await broadcast(
             room["code"],
             {"type": "teacher", "answer": answer, "actions": safe_actions, "grade": grade, "sources": sources},
@@ -503,6 +507,13 @@ async def classroom_live_socket(websocket: WebSocket, code: str):
         or (term and term != room["term"])
     ):
         await websocket.close(code=1008)
+        return
+
+    allowed, retry_after = _limiter.check(
+        "classroom_live_open", safe_client_ip(websocket), LIVE_OPEN_RATE_LIMIT, 60
+    )
+    if not allowed:
+        await websocket.close(code=1013, reason=f"rate limited; retry after {retry_after}s")
         return
 
     with ROOMS_LOCK:

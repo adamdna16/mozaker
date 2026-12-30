@@ -14,11 +14,12 @@ Mozaker's exam catalog covers grades 1–6 primary, 1–3 preparatory, and 1–3
    python index_curriculum.py
    ```
 
-The index stores text chunks with grade, subject, term, book title, source URL, page number, and file hash. Classroom retrieval filters by grade, subject, and term and returns the closest normalized Arabic keyword matches (with a fallback to local `data/data/texts/` Arabic files when available).
+The index stores text chunks with grade, subject, term, book title, source URL, page number, and file hash. Classroom retrieval filters by grade, subject, and term and returns the closest normalized Arabic keyword matches. There is no fallback to bundled text files.
 
 ## Current limitations
 
-- No official ministry PDF textbooks are included in this repository.
+- No official ministry PDF textbooks or bundled legacy text extracts are included in this repository.
 - No background scheduler or automatic ministry-library synchronization is implemented.
 - Retrieval is normalized keyword matching, not vector search.
-- Until an approved textbook is indexed for a grade/subject/term, exam questions and teacher explanations are clearly labeled as general practice (`تدريب عام`).
+- Until an approved textbook is indexed for a grade/subject/term, exam questions and teacher explanations are generated as general practice (`تدريب عام`). The exam catalog and classroom remain available without any curriculum files.
+- Image OCR (`/ocr`) and the OCR/extraction/merge scripts are separate from curriculum retrieval and remain available.

@@ -416,9 +416,9 @@
       const r = await fetch(API_URL + "/health");
       if (!r.ok) throw new Error(String(r.status));
       const data = await r.json();
-      dot.classList.toggle("on", Boolean(data.gemini_configured));
-      dot.classList.toggle("off", !data.gemini_configured);
-      st.textContent = data.gemini_configured ? "متصل وجاهز" : "متصل (مفتاح Gemini غير مضبوط)";
+      dot.classList.toggle("on", Boolean(data.ai_enabled));
+      dot.classList.toggle("off", !data.ai_enabled);
+      st.textContent = data.ai_enabled ? "متصل وجاهز" : "متصل، لكن خدمة الذكاء الاصطناعي غير مفعّلة";
     } catch {
       dot.classList.remove("on");
       dot.classList.add("off");
@@ -472,18 +472,21 @@
     const typer = startTyper(chat, state);
 
     try {
+      const payload = buildChatPayload(
+        fullText(last),
+        history,
+        responseLanguageSelect?.value || "auto",
+      );
       const r = await fetch(API_URL + "/chat_stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: fullText(last),
-          history,
-          response_language: responseLanguageSelect?.value || "auto",
-        }),
+        body: payload.body,
         signal: ctl.signal,
       });
       if (!r.ok || !r.body) {
-        let detail = "حدث خطأ في الاتصال بالسيرفر.";
+        let detail = r.status === 422
+          ? "الرسالة أو سجل المحادثة طويل جدًا أو يحتوي على بيانات غير صحيحة. اختصر السؤال أو أرسل الصورة مرة أخرى."
+          : "حدث خطأ في الاتصال بالسيرفر.";
         try {
           const j = await r.json();
           if (typeof j.detail === "string" && j.detail) detail = j.detail;
@@ -552,7 +555,7 @@
     const msg = { role: "user", content: clean || "اشرحلي النص اللي في الصورة" };
     if (attachment) {
       msg.pic = true;
-      msg.extra = attachment.text.slice(0, 3000);
+      msg.extra = attachment.text.slice(0, 6000);
       imgs.set(msg, attachment.url);
     }
 

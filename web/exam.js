@@ -161,8 +161,30 @@ function render() {
       label.className = "manual-review-note";
       label.textContent = quizGraded ? "هذا السؤال كتابي ويحتاج مراجعة يدوية." : "اكتب إجابتك، ثم اعرض نموذج الإجابة بعد الانتهاء.";
       li.append(label);
-      const rubric = Array.isArray(q.rubric) && q.rubric.length ? " · عناصر التصحيح: " + q.rubric.join("؛ ") : "";
-      key.push((i + 1) + ") " + q.answer + rubric);
+      const rubric = Array.isArray(q.rubric) ? q.rubric.filter(Boolean) : [];
+      key.push((i + 1) + ") " + q.answer + (rubric.length ? " · عناصر التصحيح: " + rubric.join("؛ ") : ""));
+      if (quizGraded) {
+        const review = document.createElement("div");
+        review.className = "written-review";
+        const heading = document.createElement("strong");
+        heading.textContent = "نموذج الإجابة";
+        const modelAnswer = document.createElement("p");
+        modelAnswer.className = "written-model-answer";
+        modelAnswer.textContent = q.answer;
+        review.append(heading, modelAnswer);
+        if (rubric.length) {
+          const rubricHeading = document.createElement("strong");
+          rubricHeading.textContent = "عناصر التصحيح";
+          const list = document.createElement("ul");
+          rubric.forEach((item) => {
+            const point = document.createElement("li");
+            point.textContent = item;
+            list.append(point);
+          });
+          review.append(rubricHeading, list);
+        }
+        li.append(review);
+      }
       ol.append(li);
       return;
     }
@@ -323,7 +345,6 @@ $("#f")?.addEventListener("submit", async (e) => {
 $("#gradeBtn")?.addEventListener("click", () => {
   if (!questions.length) return;
   quizGraded = true;
-  if ($("#showKey")) $("#showKey").checked = true;
   render();
 });
 
