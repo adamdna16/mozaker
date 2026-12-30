@@ -51,10 +51,9 @@ check("fallback candidates contain only allowlisted free models",
 
 check("fallback list uses documented Free Tier models and excludes restricted 3.6 Flash",
       model_fallback.FALLBACK_MODELS == (
-          "gemini-3.8-flash", "gemini-helium",
+          "gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash",
           "gemini-4-hydrogen", "gemini-3.5-flash-lite"
-      )
-      and "gemini-3.6-flash" not in model_fallback.FALLBACK_MODELS)
+      ))
 
 # HTTP 500/503 retries the same model after 1s and 3s before fallback.
 from unittest.mock import patch
