@@ -499,13 +499,37 @@
       }
       const reader = r.body.getReader();
       const dec = new TextDecoder();
+      const keepaliveMarker = "[MOZAKER_KEEPALIVE]";
+      let pendingText = "";
+      const appendVisibleText = (chunk, flush = false) => {
+        pendingText += chunk;
+        let visible = "";
+        let markerAt;
+        while ((markerAt = pendingText.indexOf(keepaliveMarker)) !== -1) {
+          visible += pendingText.slice(0, markerAt);
+          pendingText = pendingText.slice(markerAt + keepaliveMarker.length);
+        }
+        if (flush) {
+          visible += pendingText;
+          pendingText = "";
+        } else {
+          // Retain a possible marker prefix split across network chunks.
+          let overlap = Math.min(pendingText.length, keepaliveMarker.length - 1);
+          while (overlap > 0 &&
+            pendingText.slice(-overlap) !== keepaliveMarker.slice(0, overlap)) {
+            overlap--;
+          }
+          visible += pendingText.slice(0, pendingText.length - overlap);
+          pendingText = pendingText.slice(pendingText.length - overlap);
+        }
+        state.full += visible;
+      };
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        state.full += dec.decode(value, { stream: true });
+        appendVisibleText(dec.decode(value, { stream: true }));
       }
-      state.full += dec.decode();
-      state.full = state.full.replaceAll("[MOZAKER_KEEPALIVE]", "");
+      appendVisibleText(dec.decode(), true);
       if (!state.full.trim()) throw new Error("empty");
 
       const marker = "\n\n[MOZAKER_ERROR]";
