@@ -483,7 +483,9 @@
         signal: ctl.signal,
       });
       if (!r.ok || !r.body) {
-        let detail = "حدث خطأ في الاتصال بالسيرفر.";
+        let detail = r.status === 422
+          ? "الرسالة أو سجل المحادثة طويل جدًا أو يحتوي على بيانات غير صحيحة. اختصر السؤال أو أرسل الصورة مرة أخرى."
+          : "حدث خطأ في الاتصال بالسيرفر.";
         try {
           const j = await r.json();
           if (typeof j.detail === "string" && j.detail) detail = j.detail;
@@ -552,7 +554,7 @@
     const msg = { role: "user", content: clean || "اشرحلي النص اللي في الصورة" };
     if (attachment) {
       msg.pic = true;
-      msg.extra = attachment.text.slice(0, 3000);
+      msg.extra = attachment.text.slice(0, 6000);
       imgs.set(msg, attachment.url);
     }
 
