@@ -42,8 +42,7 @@ py -3.11 -m venv venv
 ## الاختبارات
 ```powershell
 python -m compileall -q server.py test_server.py
-python test_server.py
-node test_exam_js.js
+python test_server.py && node test_exam_js.js && node test_classroom_catalog.js
 ```
 
 اختبارات السيرفر تستخدم Gemini mock ولا تحتاج إلى استدعاء API حقيقي. اختبارات التكامل مع Gemini تحتاج مفتاحًا صالحًا ولا تُشغّل تلقائيًا.
