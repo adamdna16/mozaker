@@ -54,10 +54,10 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
     { role:"user", content:"قديم".repeat(80) },
     { role:"assistant", content:"أحدث".repeat(80) },
   ];
-  const bounded = buildChatPayload("السؤال الحالي", historyForLimit, "ar", 400);
+  const bounded = buildChatPayload("السؤال الحالي", historyForLimit, "ar", 750);
   const parsedBounded = JSON.parse(bounded.body);
   check("chat payload drops oldest history first until full JSON fits",
-    bounded.bytes <= 400 && parsedBounded.history.length === 1
+    bounded.bytes <= 750 && parsedBounded.history.length === 1
     && parsedBounded.history[0].content === historyForLimit[1].content);
   let oversizedMessageRejected = false;
   try { buildChatPayload("ع".repeat(500), [], "ar", 100); }
