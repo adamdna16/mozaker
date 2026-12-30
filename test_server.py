@@ -77,6 +77,24 @@ check("503 retries primary model twice before trying backup",
       and retry_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
       and [call.args[0] for call in sleep_mock.call_args_list] == [1, 3])
 
+class Always500FirstModel:
+    def __init__(self):
+        self.calls = []
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        if kwargs["model"] == model_fallback.MODEL:
+            raise RuntimeError("HTTP 500 internal server error")
+        return SimpleNamespace(text="backup-after-500")
+retry_500_models = Always500FirstModel()
+with patch.object(model_fallback.time, "sleep") as sleep_500:
+    retry_500_result = model_fallback.generate_content_with_fallback(
+        SimpleNamespace(models=retry_500_models), contents="test"
+    )
+check("500 also retries same model twice with increasing delays",
+      retry_500_result.text == "backup-after-500"
+      and retry_500_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
+      and [call.args[0] for call in sleep_500.call_args_list] == [1, 3])
+
 class Always503Models:
     def __init__(self):
         self.calls = []
