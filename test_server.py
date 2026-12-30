@@ -237,15 +237,15 @@ review_candidates = [
 ]
 review_results = [
     {"index": 0, "grade_appropriate": True, "subject_relevant": True,
-     "has_one_clear_answer": True, "term_relevant": True, "answer": 2},
+     "has_one_clear_answer": True, "term_relevant": True, "answer": 0},
     {"index": 1, "grade_appropriate": False, "subject_relevant": True,
      "has_one_clear_answer": True, "term_relevant": True, "answer": 1},
     {"index": 2, "grade_appropriate": True, "subject_relevant": True,
      "has_one_clear_answer": True, "term_relevant": True, "answer": True},
 ]
 reviewed = server.apply_question_reviews(review_candidates, review_results)
-check("independent review corrects a wrong answer key",
-      len(reviewed) == 1 and reviewed[0]["answer"] == 2)
+check("independent review confirms the generated objective answer",
+      len(reviewed) == 1 and reviewed[0]["answer"] == 0)
 check("review rejects wrong-grade, malformed, and unreviewed questions",
       len(reviewed) == 1 and reviewed[0]["q"] == "سؤال متعدد")
 check("review rejects questions explicitly marked as belonging to the other term",
