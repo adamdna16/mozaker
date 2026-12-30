@@ -416,9 +416,9 @@
       const r = await fetch(API_URL + "/health");
       if (!r.ok) throw new Error(String(r.status));
       const data = await r.json();
-      dot.classList.toggle("on", Boolean(data.gemini_configured));
-      dot.classList.toggle("off", !data.gemini_configured);
-      st.textContent = data.gemini_configured ? "متصل وجاهز" : "متصل (مفتاح Gemini غير مضبوط)";
+      dot.classList.toggle("on", Boolean(data.ai_enabled));
+      dot.classList.toggle("off", !data.ai_enabled);
+      st.textContent = data.ai_enabled ? "متصل وجاهز" : "متصل، لكن خدمة الذكاء الاصطناعي غير مفعّلة";
     } catch {
       dot.classList.remove("on");
       dot.classList.add("off");
