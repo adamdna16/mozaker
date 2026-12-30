@@ -59,7 +59,7 @@ def _status_code(exc: Exception):
     try:
         return int(status)
     except (TypeError, ValueError):
-        match = re.search(r"\\b(500|503)\\b", str(exc))
+        match = re.search(r"\b(500|503)\b", str(exc))
         return int(match.group(1)) if match else None
 
 
