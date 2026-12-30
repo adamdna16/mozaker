@@ -49,6 +49,36 @@ check("default chat model is the stable primary model",
 check("fallback candidates contain only allowlisted free models",
       set(model_fallback.FALLBACK_MODELS).issubset(set(model_fallback.FREE_MODELS)))
 
+# Model fallback diagnostics must identify each failed model without leaking credentials.
+class SecretBearingError(Exception):
+    status_code = 429
+    def __str__(self):
+        return "quota exceeded; api key " + os.environ["GEMINI_API_KEY"]
+class AlwaysFailModels:
+    def generate_content(self, **kwargs):
+        raise SecretBearingError()
+    def generate_content_stream(self, **kwargs):
+        raise SecretBearingError()
+
+os.environ["GEMINI_API_KEY"] = "mozaker-test-secret-key"
+with __import__("unittest").TestCase().assertLogs("mozaker.models", level="WARNING") as captured:
+    try:
+        model_fallback.generate_content_with_fallback(
+            SimpleNamespace(models=AlwaysFailModels()), contents="test"
+        )
+    except RuntimeError:
+        pass
+diagnostic_logs = "\\n".join(captured.output)
+check("fallback logs model name, error code, and message for each failed model",
+      all(name in diagnostic_logs for name in model_fallback.FALLBACK_MODELS)
+      and diagnostic_logs.count("code=429") == len(model_fallback.FALLBACK_MODELS)
+      and "quota exceeded" in diagnostic_logs)
+check("fallback diagnostics never log the API key",
+      "mozaker-test-secret-key" not in diagnostic_logs
+      and "[REDACTED]" in diagnostic_logs)
+os.environ.pop("GEMINI_API_KEY", None)
+
+
 class FakeFallbackModels:
     def __init__(self):
         self.calls = []
@@ -149,6 +179,12 @@ check("request size middleware rejects oversized streamed body without Content-L
 status, cached_body = asyncio.run(run_size_middleware(b'{"message":"hello"}'))
 check("accepted streamed request body remains available downstream",
       status == 200 and b"hello" in cached_body)
+
+chat_js = __import__("pathlib").Path(__file__).parent.joinpath("web", "chat.js").read_text(encoding="utf-8")
+check("chat UI removes internal error marker before rendering it",
+      'const marker = "\\n\\n[MOZAKER_ERROR]";' in chat_js
+      and "state.full = (state.full.slice(0, idx)" in chat_js
+      and "state.full.slice(idx + marker.length)" in chat_js)
 
 # --- FastAPI API & Security Headers tests ---
 with TestClient(server.app) as c:
