@@ -39,8 +39,30 @@ function makeEnv(fetchImpl) {
 const resp = (status, body) => ({ ok: status < 400, status, json: async () => body });
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? pass++ : fail++; console.log((c ? "PASS " : "FAIL ") + n); };
+const buildChatPayload = require("./web/chat_payload.js");
+
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("TIMEOUT (infinite loop)")), ms))]);
 
+
+  // Chat request size is measured as UTF-8 bytes for the entire serialized body.
+  const byteEncoder = new TextEncoder();
+  const arabicPayload = buildChatPayload("سؤال", [{ role:"user", content:"إجابة" }], "ar", 1024);
+  check("chat payload counts Arabic UTF-8 bytes, not JavaScript characters",
+    arabicPayload.bytes === byteEncoder.encode(arabicPayload.body).byteLength
+    && arabicPayload.bytes > arabicPayload.body.length);
+  const historyForLimit = [
+    { role:"user", content:"قديم".repeat(80) },
+    { role:"assistant", content:"أحدث".repeat(80) },
+  ];
+  const bounded = buildChatPayload("السؤال الحالي", historyForLimit, "ar", 400);
+  const parsedBounded = JSON.parse(bounded.body);
+  check("chat payload drops oldest history first until full JSON fits",
+    bounded.bytes <= 400 && parsedBounded.history.length === 1
+    && parsedBounded.history[0].content === historyForLimit[1].content);
+  let oversizedMessageRejected = false;
+  try { buildChatPayload("ع".repeat(500), [], "ar", 100); }
+  catch (err) { oversizedMessageRejected = err instanceof RangeError; }
+  check("chat payload rejects a message that alone exceeds byte limit", oversizedMessageRejected);
 (async () => {
   // 1) partial terminates and shows questions
   let n = 0;
