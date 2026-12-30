@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import random
+import queue
 import re
 import threading
 import time
@@ -463,57 +464,74 @@ def chat_stream(req: ChatReq, request: Request):
         chat_system_prompt += "\nAnswer in both English and Arabic, pairing key academic terms in both languages."
 
     def generate():
-        last_chunk = None
-        answer_parts: list[str] = []
-        try:
-            stream_chunks = generate_content_stream_with_fallback(
-                gemini_client,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=chat_system_prompt,
-                ),
-            )
-            for chunk in stream_chunks:
-                last_chunk = chunk
-                chunk_text = getattr(chunk, "text", None)
-                if chunk_text:
-                    answer_parts.append(chunk_text)
-            draft = "".join(answer_parts).strip()
-            if not draft:
-                raise ValueError("Gemini returned an empty answer")
-            # A second model pass checks the draft before it reaches the student.
-            yield verify_chat_answer(gemini_client, message, req.history, draft, req.response_language)
-        except Exception:
-            request_id = getattr(request.state, "request_id", "unknown")
-            logger.exception("Chat generation failed request_id=%s", request_id)
-            # The stream has already started, so HTTP status cannot be changed here.
-            # Send the marker already understood by web/chat.js so the UI treats
-            # this as a failed request instead of saving it as a successful answer.
-            if req.response_language == "en":
-                error_message = (
-                    "The chat service could not generate a response. "
-                    "Please try again. If it keeps failing, share this reference: "
-                    + str(request_id)
+        # Model generation and verification are synchronous and can take a while.
+        # Run them in a worker and emit periodic keepalives so hosting proxies do
+        # not close an otherwise healthy but temporarily quiet response stream.
+        result_queue: queue.Queue[str] = queue.Queue()
+
+        def produce_answer():
+            last_chunk = None
+            answer_parts: list[str] = []
+            try:
+                stream_chunks = generate_content_stream_with_fallback(
+                    gemini_client,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=chat_system_prompt,
+                    ),
                 )
-            elif req.response_language == "both":
-                error_message = (
-                    "The chat service could not generate a response. "
-                    "تعذر توليد الرد حاليًا. حاول مرة أخرى. Reference: "
-                    + str(request_id)
+                for chunk in stream_chunks:
+                    last_chunk = chunk
+                    chunk_text = getattr(chunk, "text", None)
+                    if chunk_text:
+                        answer_parts.append(chunk_text)
+                draft = "".join(answer_parts).strip()
+                if not draft:
+                    raise ValueError("Chat generation returned an empty answer")
+                # Do not expose an unverified draft to the student.
+                answer = verify_chat_answer(
+                    gemini_client, message, req.history, draft, req.response_language
                 )
-            else:
-                error_message = (
-                    "تعذر توليد الرد حاليًا. حاول مرة أخرى بعد قليل. "
-                    "رقم متابعة المشكلة: " + str(request_id)
-                )
-            yield "\n\n[MOZAKER_ERROR]" + error_message
-        finally:
-            usage = getattr(last_chunk, "usage_metadata", None)
-            if usage:
-                logger.info(
-                    "Chat token usage: %s",
-                    getattr(usage, "total_token_count", "unknown"),
-                )
+                result_queue.put(answer)
+            except Exception:
+                request_id = getattr(request.state, "request_id", "unknown")
+                logger.exception("Chat generation failed request_id=%s", request_id)
+                if req.response_language == "en":
+                    error_message = (
+                        "The chat service could not generate a response. "
+                        "Please try again. If it keeps failing, share this reference: "
+                        + str(request_id)
+                    )
+                elif req.response_language == "both":
+                    error_message = (
+                        "The chat service could not generate a response. "
+                        "تعذر توليد الرد حاليًا. حاول مرة أخرى. Reference: "
+                        + str(request_id)
+                    )
+                else:
+                    error_message = (
+                        "تعذر توليد الرد حاليًا. حاول مرة أخرى بعد قليل. "
+                        "رقم متابعة المشكلة: " + str(request_id)
+                    )
+                result_queue.put("\\n\\n[MOZAKER_ERROR]" + error_message)
+            finally:
+                usage = getattr(last_chunk, "usage_metadata", None)
+                if usage:
+                    logger.info(
+                        "Chat token usage: %s",
+                        getattr(usage, "total_token_count", "unknown"),
+                    )
+
+        worker = threading.Thread(target=produce_answer, daemon=True)
+        worker.start()
+        while True:
+            try:
+                result = result_queue.get(timeout=10)
+            except queue.Empty:
+                yield "[MOZAKER_KEEPALIVE]"
+                continue
+            yield result
+            break
 
     return StreamingResponse(
         generate(),
