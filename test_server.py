@@ -136,6 +136,26 @@ async def oversized_without_content_length():
 check("request size middleware rejects oversized streamed body without Content-Length",
       asyncio.run(oversized_without_content_length()) == 413)
 
+async def accepted_body_without_content_length():
+    scope = {
+        "type": "http", "http_version": "1.1", "method": "POST",
+        "scheme": "http", "path": "/chat_stream", "raw_path": b"/chat_stream",
+        "query_string": b"", "headers": [], "server": ("test", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    async def receive():
+        return {"type": "http.request", "body": b'{"message":"hello"}', "more_body": False}
+    request = Request(scope, receive)
+    middleware = security.RequestSizeLimitMiddleware(lambda scope, receive, send: None)
+    async def downstream(req):
+        return JSONResponse({"body": (await req.body()).decode("utf-8")})
+    response = await middleware.dispatch(request, downstream)
+    return response.status_code, response.body
+
+status, cached_body = asyncio.run(accepted_body_without_content_length())
+check("accepted streamed request body remains available downstream",
+      status == 200 and b'"message":"hello"' in cached_body)
+
 # --- FastAPI API & Security Headers tests ---
 with TestClient(server.app) as c:
     h = c.get("/health")
