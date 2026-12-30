@@ -49,6 +49,58 @@ check("default chat model is the stable primary model",
 check("fallback candidates contain only allowlisted free models",
       set(model_fallback.FALLBACK_MODELS).issubset(set(model_fallback.FREE_MODELS)))
 
+check("fallback list uses documented Free Tier models and excludes restricted 3.6 Flash",
+      model_fallback.FALLBACK_MODELS == (
+          "gemini-3.8-flash", "gemini-helium",
+          "gemini-4-hydrogen", "gemini-3.5-flash-lite"
+      )
+      and "gemini-3.6-flash" not in model_fallback.FALLBACK_MODELS)
+
+# HTTP 500/503 retries the same model after 1s and 3s before fallback.
+from unittest.mock import patch
+class RetryThenFallbackModels:
+    def __init__(self):
+        self.calls = []
+    def generate_content(self, **kwargs):
+        model = kwargs["model"]
+        self.calls.append(model)
+        if model == model_fallback.MODEL:
+            raise SimpleNamespace(status_code=503, __str__=lambda self: "overloaded")
+        return SimpleNamespace(text="backup-ok")
+retry_models = RetryThenFallbackModels()
+with patch.object(model_fallback.time, "sleep") as sleep_mock:
+    retry_result = model_fallback.generate_content_with_fallback(
+        SimpleNamespace(models=retry_models), contents="test"
+    )
+check("503 retries primary model twice before trying backup",
+      retry_result.text == "backup-ok"
+      and retry_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
+      and [call.args[0] for call in sleep_mock.call_args_list] == [1, 3])
+
+class Always503Models:
+    def __init__(self):
+        self.calls = []
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        raise RuntimeError("503 UNAVAILABLE overloaded")
+    def generate_content_stream(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        raise RuntimeError("503 UNAVAILABLE overloaded")
+always_503 = Always503Models()
+with patch.object(model_fallback.time, "sleep"):
+    try:
+        model_fallback.generate_content_with_fallback(
+            SimpleNamespace(models=always_503), contents="test"
+        )
+    except RuntimeError as exc:
+        busy_message = str(exc)
+    else:
+        busy_message = ""
+check("all-model 503 failures return the student-friendly busy message",
+      busy_message == model_fallback.SERVICE_BUSY_MESSAGE
+      and all(always_503.calls.count(name) == 3 for name in model_fallback.FALLBACK_MODELS))
+
+
 # Model fallback diagnostics must identify each failed model without leaking credentials.
 class SecretBearingError(Exception):
     status_code = 429
@@ -98,12 +150,12 @@ fake_client = SimpleNamespace(models=fake_models)
 fallback_response = model_fallback.generate_content_with_fallback(fake_client, contents="test")
 check("text generation falls back after unavailable model error",
       fallback_response.text == "fallback-ok"
-      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-3.5-flash-lite"])
+      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-helium"])
 fake_models.calls.clear()
 stream_response = model_fallback.generate_content_stream_with_fallback(fake_client, contents="test")
 check("streaming generation falls back before exposing a partial answer",
       len(stream_response) == 1 and stream_response[0].text == "stream-ok"
-      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-3.5-flash-lite"])
+      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-helium"])
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
