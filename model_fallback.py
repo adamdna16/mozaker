@@ -3,18 +3,24 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Any
 
 logger = logging.getLogger("mozaker.models")
 
-# Prefer stable API-key-compatible models, with a lightweight fallback.
+# Keep this list to models currently documented as available on the Gemini API
+# Free Tier. Gemini 3.6 Flash is intentionally excluded: Google restricts
+# new/inactive projects and has announced its retirement.
 FREE_MODELS = (
     "gemini-3.8-flash",
+    "gemini-helium",
+    "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
 )
 MODEL = FREE_MODELS[0]
 FALLBACK_MODELS = FREE_MODELS
-
+SAME_MODEL_RETRY_DELAYS = (1, 3)
+SERVICE_BUSY_MESSAGE = "الخدمة مزدحمة حاليًا، جرب بعد دقيقة"
 
 def _is_retryable(exc: Exception) -> bool:
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
@@ -44,34 +50,62 @@ def _log_model_failure(model_name: str, exc: Exception) -> None:
     )
 
 
-def generate_content_with_fallback(client: Any, *, contents: Any, config: Any = None):
-    """Try configured stable models for non-streaming generation."""
+
+def _status_code(exc: Exception):
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if hasattr(status, "value"):
+        status = status.value
+    try:
+        return int(status)
+    except (TypeError, ValueError):
+        return None
+
+
+def _generate_with_fallback(generate, *, streaming: bool):
     last_error = None
+    all_models_failed_with_503 = True
+
     for model_name in FALLBACK_MODELS:
-        try:
-            return client.models.generate_content(
-                model=model_name, contents=contents, config=config
-            )
-        except Exception as exc:
-            last_error = exc
-            _log_model_failure(model_name, exc)
-            if not _is_retryable(exc):
-                raise
+        for attempt in range(len(SAME_MODEL_RETRY_DELAYS) + 1):
+            try:
+                result = generate(model_name)
+                return list(result) if streaming else result
+            except Exception as exc:
+                last_error = exc
+                _log_model_failure(model_name, exc)
+                status = _status_code(exc)
+
+                if status in (500, 503) and attempt < len(SAME_MODEL_RETRY_DELAYS):
+                    time.sleep(SAME_MODEL_RETRY_DELAYS[attempt])
+                    continue
+
+                all_models_failed_with_503 = (
+                    all_models_failed_with_503 and status == 503
+                )
+                if not _is_retryable(exc):
+                    raise
+                break
+
+    if all_models_failed_with_503:
+        raise RuntimeError(SERVICE_BUSY_MESSAGE) from last_error
     raise RuntimeError("تعذر الوصول إلى خدمة الذكاء الاصطناعي حاليًا.") from last_error
+
+
+def generate_content_with_fallback(client: Any, *, contents: Any, config: Any = None):
+    """Try each model, retrying transient 500/503 errors before falling back."""
+    return _generate_with_fallback(
+        lambda model_name: client.models.generate_content(
+            model=model_name, contents=contents, config=config
+        ),
+        streaming=False,
+    )
 
 
 def generate_content_stream_with_fallback(client: Any, *, contents: Any, config: Any = None):
-    """Buffer a complete stream and retry only before exposing partial output."""
-    last_error = None
-    for model_name in FALLBACK_MODELS:
-        try:
-            stream = client.models.generate_content_stream(
-                model=model_name, contents=contents, config=config
-            )
-            return list(stream)
-        except Exception as exc:
-            last_error = exc
-            if not _is_retryable(exc):
-                raise
-            _log_model_failure(model_name, exc)
-    raise RuntimeError("تعذر الوصول إلى خدمة الذكاء الاصطناعي حاليًا.") from last_error
+    """Buffer a complete stream; retry before exposing partial output."""
+    return _generate_with_fallback(
+        lambda model_name: client.models.generate_content_stream(
+            model=model_name, contents=contents, config=config
+        ),
+        streaming=True,
+    )
