@@ -346,7 +346,7 @@ def verify_chat_answer(
     for item in history[-6:]:
         if isinstance(item, dict):
             role = "الطالب" if item.get("role") == "user" else "مُذاكِر"
-            content = sanitize_plain_text(item.get("content", ""), max_len=1200)
+            content = sanitize_plain_text(item.get("content", ""), max_len=6000)
             if content:
                 context.append(f"{role}: {content}")
     if response_language == "auto":
