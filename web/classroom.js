@@ -810,7 +810,7 @@
     }
 
     $("startLiveBtn").disabled = true;
-    setStatus("roomStatus", "جارٍ فتح الميكروفون والاتصال بـ Gemini Live...");
+    setStatus("roomStatus", "جارٍ فتح الميكروفون والاتصال بخدمة الشرح الصوتي...");
     setLiveBadge("جارٍ الاتصال...");
 
     try {
@@ -839,7 +839,7 @@
             $("startLiveBtn").hidden = true;
             $("liveSubControls").hidden = false;
             $("muteBtn").textContent = "كتم الصوت";
-            setLiveBadge("مباشر · Gemini Live");
+            setLiveBadge("الصوت مباشر");
             $("teacherState").textContent = "بسمعك دلوقتي — اتكلم أو قاطعني في أي لحظة!";
             setOrbState("listening");
             showSources(msg.sources || []);
@@ -870,7 +870,7 @@
           } else if (msg.type === "live_warning" && msg.message) {
             showToast(msg.message);
           } else if (msg.type === "live_error") {
-            appendFeed("system", msg.message || "تعذر تشغيل جلسة Gemini Live.");
+            appendFeed("system", msg.message || "تعذر تشغيل جلسة الشرح الصوتي.");
             stopLiveSession(false);
           }
         } catch {
@@ -879,7 +879,7 @@
       };
 
       liveSocket.onerror = () => {
-        appendFeed("system", "تعذر الاتصال بـ Gemini Live. يمكنك استخدام الكتابة وصوت المتصفح.");
+        appendFeed("system", "تعذر الاتصال بخدمة الشرح الصوتي. يمكنك استخدام الكتابة وصوت المتصفح.");
         stopLiveSession(false);
       };
 
