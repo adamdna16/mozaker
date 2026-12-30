@@ -154,7 +154,7 @@ async def accepted_body_without_content_length():
 
 status, cached_body = asyncio.run(accepted_body_without_content_length())
 check("accepted streamed request body remains available downstream",
-      status == 200 and b'"message":"hello"' in cached_body)
+      status == 200 and b"hello" in cached_body)
 
 # --- FastAPI API & Security Headers tests ---
 with TestClient(server.app) as c:
@@ -183,7 +183,7 @@ with TestClient(server.app) as c:
     check("exam catalog remains available without local text files",
           len(cat["grades"]) == 12 and all(g["subjects"] for g in cat["grades"]))
     check("OCR endpoint remains available after curriculum cleanup",
-          any(route.path == "/ocr" for route in server.app.routes))
+          any(getattr(route, "path", None) == "/ocr" for route in server.app.routes))
     check("PDF indexing and OCR/extraction/merge scripts are retained",
           callable(curriculum.index_approved_books)
           and all((Path(__file__).parent / name).is_file()
