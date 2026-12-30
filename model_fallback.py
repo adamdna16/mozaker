@@ -23,6 +23,7 @@ FALLBACK_MODELS = FREE_MODELS
 SAME_MODEL_RETRY_DELAYS = (1, 3)
 SERVICE_BUSY_MESSAGE = "الخدمة مزدحمة حاليًا، جرب بعد دقيقة"
 
+
 def _is_retryable(exc: Exception) -> bool:
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if hasattr(status, "value"):
