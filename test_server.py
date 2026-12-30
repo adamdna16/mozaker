@@ -158,6 +158,8 @@ check("accepted streamed request body remains available downstream",
 
 # --- FastAPI API & Security Headers tests ---
 with TestClient(server.app) as c:
+    health = c.get("/health").json()
+    check("health exposes the ai_enabled flag consumed by chat UI", "ai_enabled" in health and isinstance(health["ai_enabled"], bool))
     h = c.get("/health")
     check("health ok v3", h.json()["ok"] is True and h.json()["version"] == "3.0.0")
     check("security headers present",
