@@ -342,5 +342,16 @@ class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
                         status_code=413,
                         content={"detail": "حجم الطلب أكبر من المسموح به."},
                     )
-            request._body = bytes(body)
+            cached_body = bytes(body)
+            request._body = cached_body
+            # BaseHTTPMiddleware reads request.receive() after dispatch; replay the
+            # accepted body so downstream FastAPI/Pydantic parsing still works.
+            replayed = False
+            async def replay_body():
+                nonlocal replayed
+                if not replayed:
+                    replayed = True
+                    return {"type": "http.request", "body": cached_body, "more_body": False}
+                return {"type": "http.disconnect"}
+            request._receive = replay_body
         return await call_next(request)
