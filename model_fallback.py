@@ -28,7 +28,7 @@ def _is_retryable(exc: Exception) -> bool:
     if hasattr(status, "value"):
         status = status.value
     if status is None:
-        match = re.search(r"\\b(400|403|404|429|500|502|503|504)\\b", str(exc))
+        match = re.search(r"\b(400|403|404|429|500|502|503|504)\b", str(exc))
         status = int(match.group(1)) if match else None
     message = str(exc).lower()
     return status in (400, 403, 404, 429, 500, 502, 503, 504) or any(
@@ -45,7 +45,7 @@ def _log_model_failure(model_name: str, exc: Exception) -> None:
     """Log model diagnostics while redacting the configured API key."""
     code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if code is None:
-        match = re.search(r"\\b(400|403|404|429|500|502|503|504)\\b", str(exc))
+        match = re.search(r"\b(400|403|404|429|500|502|503|504)\b", str(exc))
         code = match.group(1) if match else None
     message = str(exc)
     api_key = os.getenv("GEMINI_API_KEY")
