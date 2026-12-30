@@ -28,7 +28,9 @@ def _is_retryable(exc: Exception) -> bool:
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if hasattr(status, "value"):
         status = status.value
-    if status is None:
+    try:
+        status = int(status)
+    except (TypeError, ValueError):
         match = re.search(r"\b(400|403|404|429|500|502|503|504)\b", str(exc))
         status = int(match.group(1)) if match else None
     message = str(exc).lower()
