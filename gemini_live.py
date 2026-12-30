@@ -33,6 +33,9 @@ LIVE_TOOL_MAP = {
 }
 
 _ws_limiter = SlidingWindowLimiter()
+MAX_ACTIVE_LIVE_SESSIONS = max(1, int(os.getenv("MAX_ACTIVE_LIVE_SESSIONS", "4")))
+MAX_LIVE_SESSION_SECONDS = max(60, int(os.getenv("MAX_LIVE_SESSION_SECONDS", "1800")))
+_live_slots = asyncio.Semaphore(MAX_ACTIVE_LIVE_SESSIONS)
 
 
 def _board_tools() -> list[dict[str, Any]]:
@@ -292,7 +295,7 @@ async def _handle_server_response(
         await websocket.send_json({"type": "live_turn_complete"})
 
 
-async def run_live_session(websocket: WebSocket, room: dict[str, Any]) -> None:
+async def _run_live_session_inner(websocket: WebSocket, room: dict[str, Any]) -> None:
     """Bridge browser PCM audio, live transcripts, and whiteboard tools over Gemini Live."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
@@ -404,3 +407,37 @@ async def run_live_session(websocket: WebSocket, room: dict[str, Any]) -> None:
             })
         except Exception:
             pass
+
+
+
+async def run_live_session(websocket: WebSocket, room: dict[str, Any]) -> None:
+    """Limit concurrent Gemini Live sessions and enforce a hard session lifetime."""
+    try:
+        await asyncio.wait_for(_live_slots.acquire(), timeout=0.05)
+    except asyncio.TimeoutError:
+        await websocket.send_json({
+            "type": "live_error",
+            "code": "capacity",
+            "message": "كل جلسات الشرح الصوتي مشغولة حاليًا. حاول بعد قليل.",
+        })
+        await websocket.close(code=1013, reason="live session capacity reached")
+        return
+
+    try:
+        await asyncio.wait_for(
+            _run_live_session_inner(websocket, room),
+            timeout=MAX_LIVE_SESSION_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        log.info("Gemini Live session reached maximum duration room=%s", room.get("code", "unknown"))
+        try:
+            await websocket.send_json({
+                "type": "live_error",
+                "code": "session_timeout",
+                "message": "انتهت مدة الحصة الصوتية المحددة. يمكنك فتح حصة جديدة للمتابعة.",
+            })
+            await websocket.close(code=1000, reason="live session duration reached")
+        except Exception:
+            pass
+    finally:
+        _live_slots.release()
