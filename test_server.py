@@ -236,8 +236,8 @@ check("chat verifier fails closed when the answer cannot be confirmed",
 check("chat verifier uses English for English-language refusal",
       "I can’t verify" in server.verify_chat_answer(FakeReviewClient(), "solve this", [], "draft", "en"))
 classroom_review = classroom._verify_teacher_response(
-    FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "الترم الأول",
-    "اشرح السؤال", "مسودة إجابة", [], "", "both",
+    FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
+    "مسودة إجابة", [], "", "both",
 )
 check("classroom verifier rejects unconfirmed explanations",
       classroom_review[1] is False and classroom_review[2] is False and "مش قادر أتأكد" in classroom_review[0])
