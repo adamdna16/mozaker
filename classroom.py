@@ -91,7 +91,6 @@ def _verify_teacher_response(
     client: Any,
     grade: str,
     subject: str,
-    term: str,
     question: str,
     answer: str,
     board_actions: list[dict[str, Any]],
@@ -110,7 +109,6 @@ def _verify_teacher_response(
     prompt = f"""أنت مراجع مستقل لإجابة مدرسية قبل عرضها على الطالب.
 الصف: {grade}
 المادة: {subject}
-الفصل الدراسي المطلوب: {term}
 لغة الشرح المطلوبة: {response_language}
 السؤال:
 {wrap_untrusted_text("student_question", question, max_len=1800)}
@@ -121,7 +119,6 @@ def _verify_teacher_response(
 مرجع المنهج:
 {wrap_untrusted_text("curriculum_reference", curriculum_text, max_len=3000) if curriculum_text else "لا يوجد مرجع محلي مطابق."}
 
-تحقق أن الشرح والسؤال ينتميان إلى الفصل الدراسي المحدد ({term})، وليس إلى الفصل الآخر. إذا لم تستطع التأكد من ذلك، أعد verified=false.
 أعد حل أي مسألة رياضية بنفسك، وافحص الحقائق العلمية والوحدات والشروط. لا تثق في الإجابة أو في عناصر السبورة لمجرد أنها صادرة عن نموذج آخر.
 إذا كانت الإجابة غير صحيحة، ناقصة المعطيات، أو لا يمكن التحقق منها بثقة، أعد verified=false.
 إذا صححت إجابة خاطئة، أرسل التصحيح كاملًا في answer ولا تضف معلومة غير مؤكدة.
@@ -356,7 +353,6 @@ async def teacher_reply(req: TeacherRequest, request: Request):
             client,
             grade,
             subject,
-            term,
             question,
             answer,
             safe_actions,
