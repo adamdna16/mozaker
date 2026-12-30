@@ -49,6 +49,110 @@ check("default chat model is the stable primary model",
 check("fallback candidates contain only allowlisted free models",
       set(model_fallback.FALLBACK_MODELS).issubset(set(model_fallback.FREE_MODELS)))
 
+check("fallback list uses documented Free Tier models including temporary 3.6 Flash access",
+      model_fallback.FALLBACK_MODELS == (
+          "gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash",
+          "gemini-4-hydrogen", "gemini-3.5-flash-lite"
+      ))
+
+# HTTP 500/503 retries the same model after 1s and 3s before fallback.
+from unittest.mock import patch
+class Synthetic503Error(Exception):
+    status_code = 503
+    def __str__(self):
+        return "503 UNAVAILABLE overloaded"
+
+class RetryThenFallbackModels:
+    def __init__(self):
+        self.calls = []
+    def generate_content(self, **kwargs):
+        model = kwargs["model"]
+        self.calls.append(model)
+        if model == model_fallback.MODEL:
+            raise Synthetic503Error()
+        return SimpleNamespace(text="backup-ok")
+retry_models = RetryThenFallbackModels()
+with patch.object(model_fallback.time, "sleep") as sleep_mock:
+    retry_result = model_fallback.generate_content_with_fallback(
+        SimpleNamespace(models=retry_models), contents="test"
+    )
+check("503 retries primary model twice before trying backup",
+      retry_result.text == "backup-ok"
+      and retry_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
+      and [call.args[0] for call in sleep_mock.call_args_list] == [1, 3])
+
+class Always500FirstModel:
+    def __init__(self):
+        self.calls = []
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        if kwargs["model"] == model_fallback.MODEL:
+            raise RuntimeError("HTTP 500 internal server error")
+        return SimpleNamespace(text="backup-after-500")
+retry_500_models = Always500FirstModel()
+with patch.object(model_fallback.time, "sleep") as sleep_500:
+    retry_500_result = model_fallback.generate_content_with_fallback(
+        SimpleNamespace(models=retry_500_models), contents="test"
+    )
+check("500 also retries same model twice with increasing delays",
+      retry_500_result.text == "backup-after-500"
+      and retry_500_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
+      and [call.args[0] for call in sleep_500.call_args_list] == [1, 3])
+
+class Always503Models:
+    def __init__(self):
+        self.calls = []
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        raise RuntimeError("503 UNAVAILABLE overloaded")
+    def generate_content_stream(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        raise RuntimeError("503 UNAVAILABLE overloaded")
+always_503 = Always503Models()
+with patch.object(model_fallback.time, "sleep"):
+    try:
+        model_fallback.generate_content_with_fallback(
+            SimpleNamespace(models=always_503), contents="test"
+        )
+    except RuntimeError as exc:
+        busy_message = str(exc)
+    else:
+        busy_message = ""
+check("all-model 503 failures return the student-friendly busy message",
+      busy_message == model_fallback.SERVICE_BUSY_MESSAGE
+      and all(always_503.calls.count(name) == 3 for name in model_fallback.FALLBACK_MODELS))
+
+
+# Model fallback diagnostics must identify each failed model without leaking credentials.
+class SecretBearingError(Exception):
+    status_code = 429
+    def __str__(self):
+        return "quota exceeded; api key " + os.environ["GEMINI_API_KEY"]
+class AlwaysFailModels:
+    def generate_content(self, **kwargs):
+        raise SecretBearingError()
+    def generate_content_stream(self, **kwargs):
+        raise SecretBearingError()
+
+os.environ["GEMINI_API_KEY"] = "mozaker-test-secret-key"
+with __import__("unittest").TestCase().assertLogs("mozaker.models", level="WARNING") as captured:
+    try:
+        model_fallback.generate_content_with_fallback(
+            SimpleNamespace(models=AlwaysFailModels()), contents="test"
+        )
+    except RuntimeError:
+        pass
+diagnostic_logs = "\\n".join(captured.output)
+check("fallback logs model name, error code, and message for each failed model",
+      all(name in diagnostic_logs for name in model_fallback.FALLBACK_MODELS)
+      and diagnostic_logs.count("code=429") == len(model_fallback.FALLBACK_MODELS)
+      and "quota exceeded" in diagnostic_logs)
+check("fallback diagnostics never log the API key",
+      "mozaker-test-secret-key" not in diagnostic_logs
+      and "[REDACTED]" in diagnostic_logs)
+os.environ.pop("GEMINI_API_KEY", None)
+
+
 class FakeFallbackModels:
     def __init__(self):
         self.calls = []
@@ -68,12 +172,12 @@ fake_client = SimpleNamespace(models=fake_models)
 fallback_response = model_fallback.generate_content_with_fallback(fake_client, contents="test")
 check("text generation falls back after unavailable model error",
       fallback_response.text == "fallback-ok"
-      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-3.5-flash-lite"])
+      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-helium"])
 fake_models.calls.clear()
 stream_response = model_fallback.generate_content_stream_with_fallback(fake_client, contents="test")
 check("streaming generation falls back before exposing a partial answer",
       len(stream_response) == 1 and stream_response[0].text == "stream-ok"
-      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-3.5-flash-lite"])
+      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-helium"])
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
@@ -149,6 +253,12 @@ check("request size middleware rejects oversized streamed body without Content-L
 status, cached_body = asyncio.run(run_size_middleware(b'{"message":"hello"}'))
 check("accepted streamed request body remains available downstream",
       status == 200 and b"hello" in cached_body)
+
+chat_js = __import__("pathlib").Path(__file__).parent.joinpath("web", "chat.js").read_text(encoding="utf-8")
+check("chat UI removes internal error marker before rendering it",
+      'const marker = "\\n\\n[MOZAKER_ERROR]";' in chat_js
+      and "state.full = (state.full.slice(0, idx)" in chat_js
+      and "state.full.slice(idx + marker.length)" in chat_js)
 
 # --- FastAPI API & Security Headers tests ---
 with TestClient(server.app) as c:
