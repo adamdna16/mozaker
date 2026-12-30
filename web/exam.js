@@ -324,7 +324,6 @@ $("#gradeBtn")?.addEventListener("click", () => {
   if (!questions.length) return;
   quizGraded = true;
   if ($("#showKey")) $("#showKey").checked = true;
-  $("#key")?.classList.toggle("hide", false);
   render();
 });
 
@@ -335,12 +334,10 @@ $("#resetQuizBtn")?.addEventListener("click", () => {
 });
 
 $("#pdf")?.addEventListener("click", () => {
-  $("#key")?.classList.toggle("hide", !$("#showKey").checked);
+  const key = $("#key");
+  key?.classList.remove("hide");
   window.print();
-});
-
-$("#showKey")?.addEventListener("change", () => {
-  $("#key")?.classList.toggle("hide", !$("#showKey").checked);
+  window.setTimeout(() => key?.classList.add("hide"), 1000);
 });
 
 $("#gf")?.addEventListener("click", () => {

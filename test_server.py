@@ -181,13 +181,13 @@ check("written essay question keeps model answer and grading rubric",
       and len(written_question["rubric"]) == 2)
 written_review = server.apply_question_reviews([written_question], [{
     "index": 0, "grade_appropriate": True, "subject_relevant": True,
-    "has_one_clear_answer": True, "answer_correct": True,
+    "has_one_clear_answer": True, "term_relevant": True, "answer_correct": True,
 }])
 check("written essay passes only after independent answer verification",
       len(written_review) == 1 and written_review[0]["type"] == "essay")
 rejected_written_review = server.apply_question_reviews([written_question], [{
     "index": 0, "grade_appropriate": True, "subject_relevant": True,
-    "has_one_clear_answer": True, "answer_correct": False,
+    "has_one_clear_answer": True, "term_relevant": True, "answer_correct": False,
 }])
 check("unverified written answer is rejected", rejected_written_review == [])
 check("non-integer true/false answer is rejected", server.clean_question({"type": "tf", "q": "سؤال", "choices": ["صح", "غلط"], "answer": 0.5}, "tf") is None)
@@ -199,17 +199,22 @@ review_candidates = [
 ]
 review_results = [
     {"index": 0, "grade_appropriate": True, "subject_relevant": True,
-     "has_one_clear_answer": True, "answer": 2},
+     "has_one_clear_answer": True, "term_relevant": True, "answer": 2},
     {"index": 1, "grade_appropriate": False, "subject_relevant": True,
-     "has_one_clear_answer": True, "answer": 1},
+     "has_one_clear_answer": True, "term_relevant": True, "answer": 1},
     {"index": 2, "grade_appropriate": True, "subject_relevant": True,
-     "has_one_clear_answer": True, "answer": True},
+     "has_one_clear_answer": True, "term_relevant": True, "answer": True},
 ]
 reviewed = server.apply_question_reviews(review_candidates, review_results)
 check("independent review corrects a wrong answer key",
       len(reviewed) == 1 and reviewed[0]["answer"] == 2)
 check("review rejects wrong-grade, malformed, and unreviewed questions",
       len(reviewed) == 1 and reviewed[0]["q"] == "سؤال متعدد")
+check("review rejects questions explicitly marked as belonging to the other term",
+      server.apply_question_reviews([review_candidates[0]], [{
+          "index": 0, "grade_appropriate": True, "subject_relevant": True,
+          "term_relevant": False, "has_one_clear_answer": True, "answer": 0,
+      }]) == [])
 
 
 os.environ["GEMINI_API_KEY"] = "dummy"
