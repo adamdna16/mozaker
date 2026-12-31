@@ -81,7 +81,7 @@ _limiter = SlidingWindowLimiter()
 _chat_client = None
 _chat_client_lock = threading.Lock()
 
-CHAT_HTTP_TIMEOUT_MS = max(5000, min(60000, int(os.getenv("CHAT_HTTP_TIMEOUT_MS", "28000"))))
+CHAT_HTTP_TIMEOUT_MS = max(5000, min(30000, int(os.getenv("CHAT_HTTP_TIMEOUT_MS", "28000"))))
 CHAT_TOTAL_TIMEOUT_SECONDS = max(30, min(165, int(os.getenv("CHAT_TOTAL_TIMEOUT_SECONDS", "155"))))
 CHAT_MAX_MODEL_ATTEMPTS = 5
 
