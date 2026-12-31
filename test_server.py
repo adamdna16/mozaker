@@ -225,6 +225,33 @@ before_chunk = next(before_stream)
 check("stream failure before first chunk falls back safely",
       before_chunk.text == "fallback-part" and len(before_models.calls) == 2)
 
+class EmptyThenTextModels:
+    def __init__(self): self.calls = []
+    def generate_content_stream(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        if len(self.calls) == 1:
+            return iter([SimpleNamespace(text="")])
+        return iter([SimpleNamespace(text="non-empty fallback")])
+empty_then_text = EmptyThenTextModels()
+empty_fallback = next(model_fallback.generate_content_stream_with_fallback(
+    SimpleNamespace(models=empty_then_text), contents="test", max_total_attempts=2
+))
+check("empty stream before visible text tries the next model",
+      empty_fallback.text == "non-empty fallback" and len(empty_then_text.calls) == 2)
+
+class AllEmptyModels:
+    def generate_content_stream(self, **kwargs):
+        return iter([SimpleNamespace(text="")])
+try:
+    next(model_fallback.generate_content_stream_with_fallback(
+        SimpleNamespace(models=AllEmptyModels()), contents="test"
+    ))
+    empty_error_raised = False
+except model_fallback.EmptyStreamError:
+    empty_error_raised = True
+check("all models returning empty streams produce a distinct empty-response error",
+      empty_error_raised)
+
 # Once a chunk is exposed, a stream failure is surfaced without switching models.
 class AfterFirstChunkModels:
     def __init__(self): self.calls = []
