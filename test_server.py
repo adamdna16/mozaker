@@ -59,7 +59,7 @@ check("chat models all have documented LOW thinking support",
           "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"
       ))
 
-# HTTP 500/503 retries the same model after 1s and 2s before fallback.
+# HTTP 500/503 retries the same model after 1s and 3s before fallback.
 from unittest.mock import patch
 class Synthetic503Error(Exception):
     status_code = 503
@@ -83,7 +83,7 @@ with patch.object(model_fallback.time, "sleep") as sleep_mock:
 check("503 retries primary model twice before trying backup",
       retry_result.text == "backup-ok"
       and retry_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
-      and [call.args[0] for call in sleep_mock.call_args_list] == [1, 2])
+      and [call.args[0] for call in sleep_mock.call_args_list] == [1, 3])
 
 class Always500FirstModel:
     def __init__(self):
@@ -101,7 +101,7 @@ with patch.object(model_fallback.time, "sleep") as sleep_500:
 check("500 also retries same model twice with increasing delays",
       retry_500_result.text == "backup-after-500"
       and retry_500_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
-      and [call.args[0] for call in sleep_500.call_args_list] == [1, 2])
+      and [call.args[0] for call in sleep_500.call_args_list] == [1, 3])
 
 class Always503Models:
     def __init__(self):
