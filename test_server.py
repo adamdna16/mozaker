@@ -300,6 +300,15 @@ check("chat sets low thinking and bounded request/overall timeouts",
       and server.CHAT_MAX_MODEL_ATTEMPTS <= 5)
 check("non-chat client retains the prior v1beta API behavior",
       'api_version="v1beta"' in __import__("inspect").getsource(server.get_client))
+from google.genai import types as genai_types
+chat_http_options = genai_types.HttpOptions(
+    api_version="v1beta",
+    timeout=server.CHAT_HTTP_TIMEOUT_MS,
+    retry_options=genai_types.HttpRetryOptions(attempts=1),
+)
+check("installed SDK accepts chat timeout and retry configuration",
+      chat_http_options.timeout == server.CHAT_HTTP_TIMEOUT_MS
+      and chat_http_options.retry_options.attempts == 1)
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
