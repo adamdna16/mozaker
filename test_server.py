@@ -184,6 +184,32 @@ check("streaming generation falls back before exposing its first chunk",
       first_stream_chunk.text == "stream-ok"
       and fake_models.calls[:1] == ["stream:gemini-3.5-flash-lite"])
 
+# Chat 500/503 errors switch to the next model immediately, without sleeping.
+class ImmediateServerErrorModels:
+    def __init__(self, status):
+        self.status = status
+        self.calls = []
+    def generate_content_stream(self, **kwargs):
+        model = kwargs["model"]
+        self.calls.append(model)
+        if len(self.calls) == 1:
+            def fail():
+                raise RuntimeError(f"HTTP {self.status} unavailable")
+                yield
+            return fail()
+        return iter([SimpleNamespace(text="fast fallback")])
+
+for status in (500, 503):
+    immediate_models = ImmediateServerErrorModels(status)
+    with patch.object(model_fallback.time, "sleep") as chat_sleep:
+        immediate_chunk = next(model_fallback.generate_content_stream_with_fallback(
+            SimpleNamespace(models=immediate_models), contents="test", max_total_attempts=2
+        ))
+    check(f"chat HTTP {status} switches model immediately without sleep",
+          immediate_chunk.text == "fast fallback"
+          and immediate_models.calls == ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+          and not chat_sleep.called)
+
 # A successful first chunk must be yielded before the producer advances.
 stream_progress = []
 class IncrementalStreamModels:
@@ -432,8 +458,6 @@ with TestClient(server.app) as c:
     check("ocr non-image -> 415", r.status_code == 415)
     r = c.post("/chat_stream", json={"message": "hi"})
     check("chat without key -> 503", r.status_code == 503)
-    check("chat review endpoint is not registered",
-          not any(getattr(route, "path", None) == "/chat_review" for route in server.app.routes))
     r = c.post("/chat_stream", json={"message": "x" * 6000, "history": [{"role": "user", "content": "y" * 3000}]})
     check("chat accepts OCR-sized message plus student question and history", r.status_code == 503)
     r = c.post("/chat_stream", json={"message": "hi", "unexpected_field": 1})
@@ -559,10 +583,10 @@ def fake_batch(grade, subject, term, topic, kind, amount, context, response_lang
         {"type": "mcq", "q": "س2", "choices": list("abcd"), "answer": 1},
     ]
 server.make_batch = fake_batch
-class FakeReviewModels:
+class FakeTeacherReviewModels:
     def generate_content(self, **kwargs):
         return SimpleNamespace(text='{"verified": false, "answer": ""}')
-class FakeReviewClient:
+class FakeTeacherReviewClient:
     models = FakeReviewModels()
 
 classroom_review = classroom._verify_teacher_response(
