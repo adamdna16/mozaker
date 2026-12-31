@@ -46,6 +46,13 @@ check("exam supports Arabic, English, and bilingual output",
       set(server.RESPONSE_LANGUAGE_INSTRUCTIONS) == {"ar", "en", "both"})
 check("default chat model is the stable primary model",
       model_fallback.MODEL == "gemini-3.8-flash")
+check("OCR image MIME detector accepts supported binary signatures",
+      server.detect_image_mime(b"\x89PNG\r\n\x1a\nrest") == "image/png"
+      and server.detect_image_mime(b"\xff\xd8\xffrest") == "image/jpeg"
+      and server.detect_image_mime(b"GIF89arest") == "image/gif"
+      and server.detect_image_mime(b"RIFF1234WEBPrest") == "image/webp"
+      and server.detect_image_mime(b"not an image") is None)
+
 check("fallback candidates contain only allowlisted free models",
       set(model_fallback.FALLBACK_MODELS).issubset(set(model_fallback.FREE_MODELS)))
 
