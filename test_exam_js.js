@@ -8,6 +8,13 @@ if (!htmlSrc.includes('<select id="kindSelect">') ||
     !["explain", "justify", "essay", "short", "all"].every((kind) => htmlSrc.includes('value="' + kind + '"'))) {
   throw new Error("exam page is missing written-question type controls");
 }
+if (chatSrc.includes("startTyper") ||
+    !chatSrc.includes('API_URL + "/chat_review"') ||
+    !chatSrc.includes("إعادة المحاولة") ||
+    !chatSrc.includes("[MOZAKER_DONE]") ||
+    !chatSrc.includes("[MOZAKER_ERROR]")) {
+  throw new Error("chat frontend must render real stream chunks, optional review, and retry/error states");
+}
 if (!src.includes('const kind = $("#kindSelect")?.value || "mcq"') ||
     !src.includes('className = "written-answer"') ||
     !src.includes('className = "manual-review-note"') ||
