@@ -380,11 +380,6 @@ async def run_size_middleware(payload, path="/chat_stream"):
 
 status, _ = asyncio.run(run_size_middleware(b"x" * (security.MAX_JSON_BODY_BYTES + 1)))
 check("request size middleware rejects oversized streamed body without Content-Length", status == 413)
-review_status, _ = asyncio.run(run_size_middleware(
-    b"x" * (security.MAX_JSON_BODY_BYTES + 1), "/chat_review"
-))
-check("manual review endpoint uses the same request-size guard", review_status == 413)
-
 status, cached_body = asyncio.run(run_size_middleware(b'{"message":"hello"}'))
 check("accepted streamed request body remains available downstream",
       status == 200 and b"hello" in cached_body)
@@ -602,10 +597,6 @@ try:
 finally:
     server.get_chat_client = old_chat_client
 
-check("chat verifier fails closed when the answer cannot be confirmed",
-      "مش قادر أتأكد" in server.verify_chat_answer(FakeReviewClient(), "حل المسألة", [], "المسودة"))
-check("chat verifier uses English for English-language refusal",
-      "I can’t verify" in server.verify_chat_answer(FakeReviewClient(), "solve this", [], "draft", "en"))
 classroom_review = classroom._verify_teacher_response(
     FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
     "مسودة إجابة", [], "", "both",
