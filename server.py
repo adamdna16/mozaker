@@ -98,7 +98,12 @@ def get_client():
             if not api_key:
                 raise RuntimeError("GEMINI_API_KEY is not configured")
             from google import genai
-            _client = genai.Client(api_key=api_key)
+            from google.genai import types
+            # SDK v3 defaults to v1; retain the prior v1beta API for non-chat routes.
+            _client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(api_version="v1beta"),
+            )
     return _client
 
 
@@ -119,6 +124,7 @@ def get_chat_client():
             _chat_client = genai.Client(
                 api_key=api_key,
                 http_options=types.HttpOptions(
+                    api_version="v1beta",
                     timeout=CHAT_HTTP_TIMEOUT_MS,
                     retry_options=types.HttpRetryOptions(attempts=1),
                 ),
