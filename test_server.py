@@ -339,10 +339,10 @@ check("trusted proxy uses the last X-Forwarded-For address",
       security.safe_client_ip(proxy_request) == "203.0.113.9")
 security.TRUST_PROXY = old_trust_proxy
 
-async def run_size_middleware(payload):
+async def run_size_middleware(payload, path="/chat_stream"):
     scope = {
         "type": "http", "http_version": "1.1", "method": "POST",
-        "scheme": "http", "path": "/chat_stream", "raw_path": b"/chat_stream",
+        "scheme": "http", "path": path, "raw_path": path.encode("utf-8"),
         "query_string": b"", "headers": [], "server": ("test", 80),
         "client": ("127.0.0.1", 12345),
     }
@@ -371,6 +371,10 @@ async def run_size_middleware(payload):
 
 status, _ = asyncio.run(run_size_middleware(b"x" * (security.MAX_JSON_BODY_BYTES + 1)))
 check("request size middleware rejects oversized streamed body without Content-Length", status == 413)
+review_status, _ = asyncio.run(run_size_middleware(
+    b"x" * (security.MAX_JSON_BODY_BYTES + 1), "/chat_review"
+))
+check("manual review endpoint uses the same request-size guard", review_status == 413)
 
 status, cached_body = asyncio.run(run_size_middleware(b'{"message":"hello"}'))
 check("accepted streamed request body remains available downstream",
