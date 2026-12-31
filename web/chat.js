@@ -543,7 +543,8 @@
         } else if (r.status === 429) {
           state.full = detail || "طلبات كثيرة في وقت قصير. انتظر قليلًا ثم أعد المحاولة.";
         } else if (r.status === 503) {
-          state.full = detail || "خدمة المساعد غير متاحة حاليًا. حاول بعد قليل.";
+          state.full = (detail || "خدمة المساعد غير متاحة حاليًا.") +
+            " (HTTP 503). " + (requestId ? "رقم الطلب: " + requestId : "");
         } else if (r.status === 504) {
           state.full = "انتهت مهلة الرد (504). " + (requestId ? "رقم الطلب: " + requestId : "");
         } else {
