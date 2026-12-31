@@ -29,6 +29,12 @@ CHAT_MODELS = (
 )
 SAME_MODEL_RETRY_DELAYS = (1, 3)
 MAX_TOTAL_MODEL_ATTEMPTS = 5
+
+
+class EmptyStreamError(RuntimeError):
+    """Raised when all eligible chat models finish without any visible text chunk."""
+
+
 SERVICE_BUSY_MESSAGE = "الخدمة مزدحمة حاليًا، جرب بعد دقيقة"
 
 
@@ -180,13 +186,15 @@ def generate_content_stream_with_fallback(
                     model=model_name, contents=contents, config=config
                 )
                 for chunk in stream:
-                    if not received_chunk:
+                    if not received_chunk and getattr(chunk, "text", None):
                         received_chunk = True
                         if on_first_chunk:
                             on_first_chunk(model_name, total_attempts)
-                    # Once a chunk is exposed, an exception must reach the caller;
+                    # Once visible text is exposed, an exception must reach the caller;
                     # retrying now would splice two different answers together.
                     yield chunk
+                if not received_chunk:
+                    raise EmptyStreamError("Model completed without a visible text chunk")
                 return
             except Exception as exc:
                 last_error = exc
@@ -209,7 +217,8 @@ def generate_content_stream_with_fallback(
 
                 is_timeout = ("timeout" in type(exc).__name__.lower()
                               or "timeout" in str(exc).lower())
-                if not _is_retryable(exc) and not is_timeout:
+                is_empty_stream = isinstance(exc, EmptyStreamError)
+                if not _is_retryable(exc) and not is_timeout and not is_empty_stream:
                     raise
                 break
 
@@ -218,6 +227,8 @@ def generate_content_stream_with_fallback(
 
     if time.monotonic() >= deadline:
         raise TimeoutError("Chat model generation exceeded its overall deadline") from last_error
+    if isinstance(last_error, EmptyStreamError):
+        raise last_error
     if all_models_failed_with_503:
         raise RuntimeError(SERVICE_BUSY_MESSAGE) from last_error
     raise RuntimeError("تعذر الوصول إلى خدمة الذكاء الاصطناعي حاليًا.") from last_error
