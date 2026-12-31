@@ -254,13 +254,14 @@ class DeadlineModels:
     def generate_content_stream(self, **kwargs):
         deadline_calls.append(kwargs["model"])
         return iter([SimpleNamespace(text="never")])
-try:
-    next(model_fallback.generate_content_stream_with_fallback(
-        SimpleNamespace(models=DeadlineModels()), contents="test", deadline_seconds=0.000001
-    ))
-    deadline_raised = False
-except TimeoutError:
-    deadline_raised = True
+with patch.object(model_fallback.time, "monotonic", side_effect=[100.0, 102.0]):
+    try:
+        next(model_fallback.generate_content_stream_with_fallback(
+            SimpleNamespace(models=DeadlineModels()), contents="test", deadline_seconds=1
+        ))
+        deadline_raised = False
+    except TimeoutError:
+        deadline_raised = True
 check("stream total deadline stops work before it starts",
       deadline_raised and not deadline_calls)
 check("streaming helper contains no eager list buffering",
