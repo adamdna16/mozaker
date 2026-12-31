@@ -92,7 +92,17 @@ def get_client():
             if not api_key:
                 raise RuntimeError("GEMINI_API_KEY is not configured")
             from google import genai
-            _client = genai.Client(api_key=api_key)
+            from google.genai import types
+
+            # Bound stalled model requests so a quiet stream cannot hold the chat open forever.
+            http_timeout_ms = max(
+                5000,
+                min(120000, int(os.getenv("AI_HTTP_TIMEOUT_MS", "45000"))),
+            )
+            _client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=http_timeout_ms),
+            )
     return _client
 
 # ============================================================
@@ -381,6 +391,9 @@ def verify_chat_answer(
                 response_mime_type="application/json",
                 temperature=0,
             ),
+            deadline_seconds=max(
+                10, int(os.getenv("AI_VERIFICATION_TIMEOUT_SECONDS", "35"))
+            ),
         )
         payload = parse_json(response.text)
         verified = payload.get("verified") is True
@@ -473,30 +486,67 @@ def chat_stream(req: ChatReq, request: Request):
             last_chunk = None
             answer_parts: list[str] = []
             try:
+                generation_started = time.monotonic()
+                logger.info(
+                    "Chat generation started request_id=%s",
+                    getattr(request.state, "request_id", "unknown"),
+                )
                 stream_chunks = generate_content_stream_with_fallback(
                     gemini_client,
                     contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=chat_system_prompt,
                     ),
+                    deadline_seconds=max(
+                        15, int(os.getenv("AI_GENERATION_TIMEOUT_SECONDS", "75"))
+                    ),
                 )
+                first_chunk_logged = False
                 for chunk in stream_chunks:
+                    if not first_chunk_logged:
+                        logger.info(
+                            "Chat first model chunk request_id=%s elapsed=%.2fs",
+                            getattr(request.state, "request_id", "unknown"),
+                            time.monotonic() - generation_started,
+                        )
+                        first_chunk_logged = True
                     last_chunk = chunk
                     chunk_text = getattr(chunk, "text", None)
                     if chunk_text:
                         answer_parts.append(chunk_text)
                 draft = "".join(answer_parts).strip()
+                logger.info(
+                    "Chat generation finished request_id=%s elapsed=%.2fs chars=%s",
+                    getattr(request.state, "request_id", "unknown"),
+                    time.monotonic() - generation_started,
+                    len(draft),
+                )
                 if not draft:
                     raise ValueError("Chat generation returned an empty answer")
-                # Do not expose an unverified draft to the student.
+                # Keep verification, but bound its request separately from generation.
+                verification_started = time.monotonic()
+                logger.info(
+                    "Chat verification started request_id=%s",
+                    getattr(request.state, "request_id", "unknown"),
+                )
                 answer = verify_chat_answer(
                     gemini_client, message, req.history, draft, req.response_language
                 )
+                logger.info(
+                    "Chat verification finished request_id=%s elapsed=%.2fs",
+                    getattr(request.state, "request_id", "unknown"),
+                    time.monotonic() - verification_started,
+                )
                 result_queue.put(answer)
-            except Exception:
+            except Exception as exc:
                 request_id = getattr(request.state, "request_id", "unknown")
                 logger.exception("Chat generation failed request_id=%s", request_id)
-                if req.response_language == "en":
+                if isinstance(exc, TimeoutError):
+                    error_message = (
+                        "استغرق الرد وقتًا أطول من المعتاد. حاول مرة أخرى بعد قليل. "
+                        "رقم متابعة المشكلة: " + str(request_id)
+                    )
+                elif req.response_language == "en":
                     error_message = (
                         "The chat service could not generate a response. "
                         "Please try again. If it keeps failing, share this reference: "
