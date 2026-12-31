@@ -186,7 +186,8 @@ def generate_content_stream_with_fallback(
                     model=model_name, contents=contents, config=config
                 )
                 for chunk in stream:
-                    if not received_chunk and getattr(chunk, "text", None):
+                    chunk_text = getattr(chunk, "text", None)
+                    if not received_chunk and isinstance(chunk_text, str) and chunk_text.strip():
                         received_chunk = True
                         if on_first_chunk:
                             on_first_chunk(model_name, total_attempts)
