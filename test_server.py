@@ -56,7 +56,7 @@ check("fallback list uses documented Free Tier models including temporary 3.6 Fl
       ))
 check("chat models all have documented LOW thinking support",
       model_fallback.CHAT_MODELS == (
-          "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"
+          "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"
       ))
 
 # HTTP 500/503 retries the same model after 1s and 3s before fallback.
@@ -182,7 +182,7 @@ stream_response = model_fallback.generate_content_stream_with_fallback(fake_clie
 first_stream_chunk = next(stream_response)
 check("streaming generation falls back before exposing its first chunk",
       first_stream_chunk.text == "stream-ok"
-      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-3.6-flash"])
+      and fake_models.calls[:1] == ["stream:gemini-3.5-flash-lite"])
 
 # A successful first chunk must be yielded before the producer advances.
 stream_progress = []
@@ -432,13 +432,8 @@ with TestClient(server.app) as c:
     check("ocr non-image -> 415", r.status_code == 415)
     r = c.post("/chat_stream", json={"message": "hi"})
     check("chat without key -> 503", r.status_code == 503)
-    r = c.post("/chat_review", json={"message": "سؤال", "draft": "إجابة"})
-    check("manual chat review without key -> 503", r.status_code == 503)
-    check("manual review endpoint is registered", any(getattr(route, "path", None) == "/chat_review" for route in server.app.routes))
-    check("chat generation no longer calls automatic verifier",
-          "verify_chat_answer(" not in __import__("inspect").getsource(server.chat_stream))
-    check("chat review shares the chat rate-limit bucket",
-          'enforce_rate_limit(request, "chat")' in __import__("inspect").getsource(server.chat_review))
+    check("chat review endpoint is not registered",
+          not any(getattr(route, "path", None) == "/chat_review" for route in server.app.routes))
     r = c.post("/chat_stream", json={"message": "x" * 6000, "history": [{"role": "user", "content": "y" * 3000}]})
     check("chat accepts OCR-sized message plus student question and history", r.status_code == 503)
     r = c.post("/chat_stream", json={"message": "hi", "unexpected_field": 1})
@@ -569,33 +564,6 @@ class FakeReviewModels:
         return SimpleNamespace(text='{"verified": false, "answer": ""}')
 class FakeReviewClient:
     models = FakeReviewModels()
-
-# The explicit review endpoint uses the same validated request shape and rate bucket.
-old_chat_client = server.get_chat_client
-server.get_chat_client = lambda: FakeReviewClient()
-try:
-    with TestClient(server.app) as review_client:
-        reviewed_response = review_client.post("/chat_review", json={
-            "message": "ما ناتج 2 + 2؟",
-            "draft": "الناتج 4",
-            "history": [{"role": "user", "content": "سؤال سابق"}],
-            "response_language": "ar",
-        })
-        check("manual review endpoint returns a reviewed answer",
-              reviewed_response.status_code == 200
-              and "answer" in reviewed_response.json()
-              and "request_id" in reviewed_response.json())
-        invalid_review = review_client.post("/chat_review", json={
-            "message": "سؤال", "draft": "إجابة", "response_language": "invalid"
-        })
-        check("manual review endpoint rejects unsupported language",
-              invalid_review.status_code == 400)
-        extra_review = review_client.post("/chat_review", json={
-            "message": "سؤال", "draft": "إجابة", "unexpected": True
-        })
-        check("manual review endpoint rejects extra fields", extra_review.status_code == 422)
-finally:
-    server.get_chat_client = old_chat_client
 
 classroom_review = classroom._verify_teacher_response(
     FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
