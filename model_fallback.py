@@ -187,7 +187,10 @@ def generate_content_stream_with_fallback(
                 )
                 for chunk in stream:
                     chunk_text = getattr(chunk, "text", None)
-                    if not received_chunk and isinstance(chunk_text, str) and chunk_text.strip():
+                    if not received_chunk:
+                        if not isinstance(chunk_text, str) or not chunk_text.strip():
+                            # Ignore metadata/empty fragments until there is visible text.
+                            continue
                         received_chunk = True
                         if on_first_chunk:
                             on_first_chunk(model_name, total_attempts)
