@@ -39,7 +39,7 @@ from security import (
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-from model_fallback import CHAT_MODELS, MODEL, SERVICE_BUSY_MESSAGE, generate_content_with_fallback, generate_content_stream_with_fallback
+from model_fallback import CHAT_MODELS, EmptyStreamError, MODEL, SERVICE_BUSY_MESSAGE, generate_content_with_fallback, generate_content_stream_with_fallback
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 10000
@@ -588,20 +588,25 @@ def chat_stream(req: ChatReq, request: Request):
                     code = 503
                 elif "تعذر الوصول إلى خدمة الذكاء الاصطناعي" in str(exc):
                     code = 502
-                timed_out = (isinstance(exc, TimeoutError)
+                timed_out = (isinstance(exc, TimeoutError) or code in (408, 504)
                              or "timeout" in type(exc).__name__.lower()
                              or "timeout" in str(exc).lower())
-                kind = "timeout" if timed_out else "server"
-                code = 504 if timed_out else code
+                empty_response = isinstance(exc, EmptyStreamError)
+                kind = "empty" if empty_response else "timeout" if timed_out else "server"
+                code = 502 if empty_response else 504 if timed_out else code
                 logger.exception(
                     "Chat stream failed request_id=%s model=%s attempts=%s first_chunk_ms=%s generation_ms=%.1f code=%s",
                     request_id, selected_model, attempts,
                     round((first_chunk_at - started_at) * 1000, 1) if first_chunk_at else "none",
                     elapsed_ms, code,
                 )
-                message_text = ("انتهت مهلة الرد. الجزء الظاهر غير مكتمل إن وُجد."
-                                if timed_out else
-                                "حدث خطأ أثناء توليد الرد. الجزء الظاهر غير مكتمل إن وُجد.")
+                message_text = (
+                    "وصل رد فارغ من الخدمة. اضغط إعادة المحاولة."
+                    if empty_response else
+                    "انتهت مهلة الرد. الجزء الظاهر غير مكتمل إن وُجد."
+                    if timed_out else
+                    "حدث خطأ أثناء توليد الرد. الجزء الظاهر غير مكتمل إن وُجد."
+                )
                 result_queue.put(_chat_error_event(kind, code, request_id, message_text))
             finally:
                 usage = getattr(last_chunk, "usage_metadata", None)
