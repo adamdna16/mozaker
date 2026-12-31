@@ -39,7 +39,7 @@ from security import (
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-from model_fallback import MODEL, generate_content_with_fallback, generate_content_stream_with_fallback
+from model_fallback import CHAT_MODELS, MODEL, generate_content_with_fallback, generate_content_stream_with_fallback
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 10000
@@ -433,6 +433,7 @@ def verify_chat_answer(
             deadline_seconds=CHAT_TOTAL_TIMEOUT_SECONDS,
             max_total_attempts=CHAT_MAX_MODEL_ATTEMPTS,
             on_attempt=on_review_attempt,
+            model_names=CHAT_MODELS,
         )
         logger.info("Chat review generation complete model=%s attempts=%s elapsed_ms=%.1f",
                     review_model, review_attempts, (time.monotonic() - review_started) * 1000)
