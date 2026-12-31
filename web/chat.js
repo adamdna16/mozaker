@@ -627,18 +627,27 @@
     if (answerIndex < 0 || questionIndex < 0) return;
     const question = chat.msgs[questionIndex];
     const history = chat.msgs.slice(0, questionIndex)
-      .filter((m) => !m.err).slice(-10)
-      .map((m) => ({ role: m.role, content: m.role === "user" ? fullText(m) : m.content }));
+      .filter((m) => !m.err).slice(-6)
+      .map((m) => ({
+        role: m.role,
+        content: (m.role === "user" ? fullText(m) : m.content).slice(0, 1000),
+      }));
+    const reviewBody = {
+      message: fullText(question),
+      history,
+      draft: answerMessage.content,
+      response_language: responseLanguageSelect?.value || "auto",
+    };
+    const serializedReview = JSON.stringify(reviewBody);
+    if (new TextEncoder().encode(serializedReview).byteLength > 120 * 1024) {
+      showToast("حجم طلب المراجعة أكبر من المسموح. اختصر المحادثة ثم حاول مرة أخرى.");
+      return;
+    }
     try {
       const response = await fetch(API_URL + "/chat_review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: fullText(question),
-          history,
-          draft: answerMessage.content,
-          response_language: responseLanguageSelect?.value || "auto",
-        }),
+        body: serializedReview,
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
