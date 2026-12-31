@@ -36,7 +36,6 @@
     "اعمل لي جدول مذاكرة ذكي ليومي",
     "إنت مين؟",
   ];
-  const DIACRITICS_RE = /[\u064B-\u065F\u0670]/;
 
   const store = {
     get(key, fallback) {
