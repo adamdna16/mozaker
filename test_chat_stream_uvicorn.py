@@ -1,4 +1,4 @@
-"""Regression test: exercise /chat_stream through a real Uvicorn HTTP server."""
+"""Exercise incremental /chat_stream delivery through real Uvicorn."""
 import os
 import socket
 import threading
@@ -11,17 +11,21 @@ import uvicorn
 import server
 
 
-def test_chat_stream_returns_body_through_uvicorn():
-    # Keep the route and all real ASGI middleware, but replace the external model.
+def test_chat_stream_delivers_chunks_before_generation_finishes():
     os.environ["GEMINI_API_KEY"] = "uvicorn-regression-test"
+
     class FakeGeminiModels:
         def generate_content_stream(self, **kwargs):
-            return iter([SimpleNamespace(text="اختبار إجابة الشات")])
+            def chunks():
+                yield SimpleNamespace(text="أول جزء")
+                time.sleep(0.35)
+                yield SimpleNamespace(text=" وثاني جزء")
+            return chunks()
 
-    fake_gemini_client = SimpleNamespace(models=FakeGeminiModels())
-    server.get_client = lambda: fake_gemini_client
-    server.verify_chat_answer = lambda client, question, history, draft, language: (
-        draft + " بعد المراجعة"
+    fake_client = SimpleNamespace(models=FakeGeminiModels())
+    server.get_chat_client = lambda: fake_client
+    server.verify_chat_answer = lambda *args, **kwargs: (_ for _ in ()).throw(
+        AssertionError("chat generation must not run automatic review")
     )
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -45,13 +49,23 @@ def test_chat_stream_returns_body_through_uvicorn():
             time.sleep(0.02)
         assert uvicorn_server.started, "Uvicorn did not start"
 
-        response = httpx.post(
-            f"http://{host}:{port}/chat_stream",
-            json={"message": "اختبر الرد", "response_language": "ar"},
-            timeout=10,
-        )
-        assert response.status_code == 200, response.text
-        assert response.text.strip() == "اختبار إجابة الشات بعد المراجعة"
+        with httpx.Client(timeout=10) as client:
+            with client.stream(
+                "POST",
+                f"http://{host}:{port}/chat_stream",
+                json={"message": "اختبر الرد", "response_language": "ar"},
+            ) as response:
+                assert response.status_code == 200
+                assert response.headers.get("x-request-id")
+                chunks = response.iter_text()
+                started = time.monotonic()
+                first = next(chunks)
+                first_elapsed = time.monotonic() - started
+                assert first == "أول جزء", repr(first)
+                assert first_elapsed < 0.30, f"first chunk was buffered for {first_elapsed:.3f}s"
+                remainder = "".join(chunks)
+                assert " وثاني جزء" in remainder
+                assert "[MOZAKER_DONE]" in remainder
     finally:
         uvicorn_server.should_exit = True
         thread.join(timeout=10)
@@ -59,5 +73,5 @@ def test_chat_stream_returns_body_through_uvicorn():
 
 
 if __name__ == "__main__":
-    test_chat_stream_returns_body_through_uvicorn()
-    print("PASS real Uvicorn /chat_stream returns a non-empty fake-client response")
+    test_chat_stream_delivers_chunks_before_generation_finishes()
+    print("PASS real Uvicorn delivers first chat chunk before generation finishes")
