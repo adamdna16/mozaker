@@ -13,13 +13,20 @@ logger = logging.getLogger("mozaker.models")
 # Gemini 3.6 Flash is temporary: only existing active projects retain access,
 # and Google schedules its permanent shutdown for January 28, 2027.
 FREE_MODELS = (
-    # The official Gemini thinking guide documents LOW for each candidate below.
     "gemini-3.8-flash",
+    "gemini-helium",
     "gemini-3.6-flash",
+    "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
 )
 MODEL = FREE_MODELS[0]
 FALLBACK_MODELS = FREE_MODELS
+# Chat alone uses the subset whose official thinking guide documents LOW.
+CHAT_MODELS = (
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+)
 SAME_MODEL_RETRY_DELAYS = (1, 2)
 MAX_TOTAL_MODEL_ATTEMPTS = 5
 SERVICE_BUSY_MESSAGE = "الخدمة مزدحمة حاليًا، جرب بعد دقيقة"
@@ -77,7 +84,7 @@ def _status_code(exc: Exception):
 
 def _generate_with_fallback(
     generate, *, deadline_seconds: float | None = None,
-    max_total_attempts: int | None = None, on_attempt=None,
+    max_total_attempts: int | None = None, on_attempt=None, model_names=None,
 ):
     last_error = None
     all_models_failed_with_503 = True
@@ -85,7 +92,7 @@ def _generate_with_fallback(
     attempt_limit = max(1, int(max_total_attempts)) if max_total_attempts else None
     total_attempts = 0
 
-    for model_name in FALLBACK_MODELS:
+    for model_name in (model_names or FALLBACK_MODELS):
         for attempt in range(len(SAME_MODEL_RETRY_DELAYS) + 1):
             if attempt_limit is not None and total_attempts >= attempt_limit:
                 break
@@ -127,7 +134,7 @@ def generate_content_with_fallback(
     client: Any, *, contents: Any, config: Any = None,
     deadline_seconds: float | None = None,
     max_total_attempts: int | None = None,
-    on_attempt=None,
+    on_attempt=None, model_names=None,
 ):
     """Try configured models, optionally enforcing a wall-clock and attempt budget."""
     return _generate_with_fallback(
@@ -137,6 +144,7 @@ def generate_content_with_fallback(
         deadline_seconds=deadline_seconds,
         max_total_attempts=max_total_attempts,
         on_attempt=on_attempt,
+        model_names=model_names,
     )
 
 def generate_content_stream_with_fallback(
@@ -153,7 +161,7 @@ def generate_content_stream_with_fallback(
     last_error = None
     all_models_failed_with_503 = True
 
-    for model_name in FALLBACK_MODELS:
+    for model_name in CHAT_MODELS:
         same_model_retries = 0
         while total_attempts < attempt_limit:
             remaining = deadline - time.monotonic()
