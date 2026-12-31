@@ -271,6 +271,8 @@ check("chat sets low thinking and bounded request/overall timeouts",
       and server.CHAT_HTTP_TIMEOUT_MS <= 30000
       and server.CHAT_TOTAL_TIMEOUT_SECONDS < 180
       and server.CHAT_MAX_MODEL_ATTEMPTS <= 5)
+check("non-chat client retains the prior v1beta API behavior",
+      'api_version="v1beta"' in __import__("inspect").getsource(server.get_client))
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
