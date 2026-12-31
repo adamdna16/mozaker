@@ -155,7 +155,7 @@ def generate_content_stream_with_fallback(
     on_first_chunk=None,
 ):
     """Yield provider chunks immediately; retry/fallback only before the first chunk."""
-    deadline = time.monotonic() + max(1.0, float(deadline_seconds))
+    deadline = time.monotonic() + max(0.001, float(deadline_seconds))
     attempt_limit = max(1, min(MAX_TOTAL_MODEL_ATTEMPTS, int(max_total_attempts)))
     total_attempts = 0
     last_error = None
