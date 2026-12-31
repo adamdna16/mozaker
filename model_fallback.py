@@ -27,7 +27,7 @@ CHAT_MODELS = (
     "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
 )
-SAME_MODEL_RETRY_DELAYS = (1, 2)
+SAME_MODEL_RETRY_DELAYS = (1, 3)
 MAX_TOTAL_MODEL_ATTEMPTS = 5
 SERVICE_BUSY_MESSAGE = "الخدمة مزدحمة حاليًا، جرب بعد دقيقة"
 
@@ -47,7 +47,7 @@ def _is_retryable(exc: Exception) -> bool:
         for marker in (
             "quota", "rate limit", "resource_exhausted", "too many requests",
             "permission_denied", "model not found", "not found", "invalid model",
-            "unavailable", "overloaded", "timeout",
+            "unavailable", "overloaded",
         )
     )
 
@@ -119,7 +119,10 @@ def _generate_with_fallback(
                     continue
 
                 all_models_failed_with_503 = all_models_failed_with_503 and status == 503
-                if not _is_retryable(exc):
+                is_timeout = (deadline is not None and
+                              ("timeout" in type(exc).__name__.lower()
+                               or "timeout" in str(exc).lower()))
+                if not _is_retryable(exc) and not is_timeout:
                     raise
                 break
 
@@ -204,7 +207,9 @@ def generate_content_stream_with_fallback(
                     time.sleep(delay)
                     continue
 
-                if not _is_retryable(exc):
+                is_timeout = ("timeout" in type(exc).__name__.lower()
+                              or "timeout" in str(exc).lower())
+                if not _is_retryable(exc) and not is_timeout:
                     raise
                 break
 
