@@ -171,7 +171,6 @@ def generate_content_stream_with_fallback(
     all_models_failed_with_503 = True
 
     for model_name in CHAT_MODELS:
-        same_model_retries = 0
         while total_attempts < attempt_limit:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
