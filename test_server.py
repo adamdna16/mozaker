@@ -51,6 +51,11 @@ check("fallback candidates contain only allowlisted free models",
 
 check("fallback list uses documented Free Tier models including temporary 3.6 Flash access",
       model_fallback.FALLBACK_MODELS == (
+          "gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash",
+          "gemini-4-hydrogen", "gemini-3.5-flash-lite"
+      ))
+check("chat models all have documented LOW thinking support",
+      model_fallback.CHAT_MODELS == (
           "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"
       ))
 
@@ -95,7 +100,7 @@ with patch.object(model_fallback.time, "sleep") as sleep_500:
     )
 check("500 also retries same model twice with increasing delays",
       retry_500_result.text == "backup-after-500"
-      and retry_500_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-3.6-flash"]
+      and retry_500_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
       and [call.args[0] for call in sleep_500.call_args_list] == [1, 2])
 
 class Always503Models:
@@ -171,7 +176,7 @@ fake_client = SimpleNamespace(models=fake_models)
 fallback_response = model_fallback.generate_content_with_fallback(fake_client, contents="test")
 check("text generation falls back after unavailable model error",
       fallback_response.text == "fallback-ok"
-      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-3.6-flash"])
+      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-helium"])
 fake_models.calls.clear()
 stream_response = model_fallback.generate_content_stream_with_fallback(fake_client, contents="test")
 first_stream_chunk = next(stream_response)
