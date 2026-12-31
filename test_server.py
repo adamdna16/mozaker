@@ -59,7 +59,7 @@ check("chat models all have documented LOW thinking support",
           "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"
       ))
 
-# HTTP 500/503 retries the same model after 1s and 3s before fallback.
+# HTTP 500/503 retries the same model after 1s and 2s before fallback.
 from unittest.mock import patch
 class Synthetic503Error(Exception):
     status_code = 503
@@ -83,7 +83,7 @@ with patch.object(model_fallback.time, "sleep") as sleep_mock:
 check("503 retries primary model twice before trying backup",
       retry_result.text == "backup-ok"
       and retry_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
-      and [call.args[0] for call in sleep_mock.call_args_list] == [1, 3])
+      and [call.args[0] for call in sleep_mock.call_args_list] == [1, 2])
 
 class Always500FirstModel:
     def __init__(self):
@@ -347,10 +347,11 @@ check("accepted streamed request body remains available downstream",
       status == 200 and b"hello" in cached_body)
 
 chat_js = __import__("pathlib").Path(__file__).parent.joinpath("web", "chat.js").read_text(encoding="utf-8")
-check("chat UI removes internal error marker before rendering it",
-      'const marker = "\\n\\n[MOZAKER_ERROR]";' in chat_js
-      and "state.full = (state.full.slice(0, idx)" in chat_js
-      and "state.full.slice(idx + marker.length)" in chat_js)
+check("chat UI parses streaming terminal/error markers without artificial typing",
+      all(marker in chat_js for marker in (
+          "[MOZAKER_KEEPALIVE]", "[MOZAKER_DONE]", "[MOZAKER_ERROR]"
+      )) and "startTyper" not in chat_js
+      and "انقطع الاتصال أثناء الرد" in chat_js)
 
 # --- FastAPI API & Security Headers tests ---
 with TestClient(server.app) as c:
