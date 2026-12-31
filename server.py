@@ -303,14 +303,6 @@ class ChatReq(BaseModel):
     response_language: str = Field(default="auto", max_length=10)
 
 
-class ChatReviewReq(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    message: str = Field(min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS)
-    draft: str = Field(min_length=1, max_length=12000)
-    history: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
-    response_language: str = Field(default="auto", max_length=10)
-
-
 RESPONSE_LANGUAGE_INSTRUCTIONS = {
     "ar": "اكتب السؤال والاختيارات والإجابة والشرح بالعربية.",
     "en": "Write every question, option, answer, and explanation in clear English.",
@@ -376,93 +368,6 @@ def catalog():
 # ============================================================
 # Chat streaming
 # ============================================================
-
-def verify_chat_answer(
-    client: Any,
-    question: str,
-    history: list[dict[str, Any]],
-    draft: str,
-    response_language: str = "auto",
-) -> str:
-    """Review a draft answer in a separate model call; fail closed when verification is inconclusive."""
-    from google.genai import types
-
-    context = []
-    for item in history[-6:]:
-        if isinstance(item, dict):
-            role = "الطالب" if item.get("role") == "user" else "مُذاكِر"
-            content = sanitize_plain_text(item.get("content", ""), max_len=6000)
-            if content:
-                context.append(f"{role}: {content}")
-    if response_language == "auto":
-        response_language = "en" if len(re.findall(r"[A-Za-z]", question)) > len(re.findall(r"[ء-ي]", question)) else "ar"
-    language = {"ar": "Arabic", "en": "English", "both": "Arabic and English"}.get(response_language, "Arabic")
-    question_block = wrap_untrusted_text("student_question", question, max_len=MAX_CHAT_MESSAGE_CHARS)
-    history_block = wrap_untrusted_text("chat_history", chr(10).join(context), max_len=12000)
-    draft_block = wrap_untrusted_text("draft_answer", draft, max_len=12000)
-    prompt = f"""أنت مراجع دقيق لإجابة تعليمية قبل عرضها على طالب.
-السؤال الحالي:
-{question_block}
-السياق السابق:
-{history_block}
-المسودة المطلوب مراجعتها:
-{draft_block}
-
-تحقق من صحة كل معلومة وخطوة حسابية، وأعد حل المسائل الرياضية بنفسك. افحص الوحدات والشروط، ولا تفترض صحة المسودة.
-- إذا كانت الإجابة صحيحة وكاملة، أعدها بعد تحسينها عند الحاجة.
-- إذا وجدت خطأ واضحًا، صححه بالكامل فقط عندما تكون متأكدًا من التصحيح.
-- إذا كان السؤال ناقص المعطيات أو يعتمد على كتاب/صورة غير متاحة أو لم تستطع التحقق من الإجابة بثقة، ارفض الإجابة.
-- لا توافق لمجرد أن الإجابة تبدو معقولة.
-- أجب باللغة المحددة ({language}) مع الحفاظ على المصطلحات العلمية والرياضية الدقيقة. في وضع اللغتين اكتب السؤال أو الفكرة بالإنجليزية ثم معناها بالعربية.
-أعد JSON فقط:
-{{"verified":true,"answer":"الإجابة النهائية"}}
-أو عند عدم القدرة على التحقق:
-{{"verified":false,"answer":""}}"""
-    review_started = time.monotonic()
-    review_attempts = 0
-    review_model = "unknown"
-
-    def on_review_attempt(model_name: str, attempt_number: int):
-        nonlocal review_attempts, review_model
-        review_attempts, review_model = attempt_number, model_name
-        logger.info("Chat review model attempt model=%s attempt=%s/%s",
-                    model_name, attempt_number, CHAT_MAX_MODEL_ATTEMPTS)
-
-    try:
-        response = generate_content_with_fallback(
-            client, contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0,
-                thinking_config=types.ThinkingConfig(thinking_level="LOW"),
-            ),
-            deadline_seconds=CHAT_TOTAL_TIMEOUT_SECONDS,
-            max_total_attempts=CHAT_MAX_MODEL_ATTEMPTS,
-            on_attempt=on_review_attempt,
-            model_names=CHAT_MODELS,
-        )
-        logger.info("Chat review generation complete model=%s attempts=%s elapsed_ms=%.1f",
-                    review_model, review_attempts, (time.monotonic() - review_started) * 1000)
-        payload = parse_json(response.text)
-        verified = payload.get("verified") is True
-        final_answer = sanitize_plain_text(payload.get("answer", ""), max_len=12000)
-        if verified and final_answer:
-            return final_answer
-    except Exception:
-        # A verifier outage must not discard a successfully generated draft.
-        # Keep the answer visible, clearly marked as not independently verified.
-        logger.exception("Chat answer verification failed; returning unverified draft")
-        if response_language == "en":
-            return draft + "\n\nNote: Independent verification was unavailable; please double-check this answer."
-        if response_language == "both":
-            return draft + "\n\nتنبيه: تعذر التحقق المستقل من الإجابة. Please double-check it."
-        return draft + "\n\nتنبيه: تعذر التحقق المستقل من الإجابة؛ يُرجى مراجعتها مع الكتاب."
-    if response_language == "en":
-        return "I can’t verify this answer confidently from the information available. Please share the full question or check it with your teacher."
-    if response_language == "both":
-        return "I can’t verify this answer confidently yet. مش قادر أتأكد من الإجابة بثقة من المعلومات المتاحة. Please share the full question / ابعت السؤال كامل."
-    return "مش قادر أتأكد من الإجابة بثقة من المعلومات المتاحة. ابعت نص السؤال كامل أو صورة واضحة، وراجعها مع مدرسك."
-
 
 def _chat_error_event(kind: str, code: int, request_id: str, message: str) -> str:
     payload = {"kind": kind, "code": code, "request_id": request_id, "message": message}
@@ -636,55 +541,6 @@ def chat_stream(req: ChatReq, request: Request):
             "X-Request-ID": request_id,
         },
     )
-
-
-@app.post("/chat_review")
-def chat_review(req: ChatReviewReq, request: Request):
-    # Review shares the chat limiter and request-size middleware with generation.
-    enforce_rate_limit(request, "chat")
-    if req.response_language not in {"auto", "ar", "en", "both"}:
-        raise HTTPException(status_code=400, detail="لغة الرد غير صحيحة.")
-    question = sanitize_plain_text(req.message, max_len=MAX_CHAT_MESSAGE_CHARS)
-    draft = sanitize_plain_text(req.draft, max_len=12000)
-    if not question or not draft:
-        raise HTTPException(status_code=422, detail="السؤال والإجابة مطلوبان للمراجعة.")
-
-    safe_history = []
-    for item in req.history[-MAX_HISTORY_TURNS:]:
-        if not isinstance(item, dict):
-            continue
-        role = "user" if item.get("role") == "user" else "assistant"
-        content = sanitize_plain_text(item.get("content", ""), max_len=MAX_CHAT_MESSAGE_CHARS)
-        if content:
-            safe_history.append({"role": role, "content": content})
-
-    try:
-        review_client = get_chat_client()
-    except RuntimeError:
-        raise HTTPException(status_code=503, detail="خدمة المساعد الذكي غير مهيأة حاليًا. حاول مرة أخرى لاحقًا.")
-
-    started_at = time.monotonic()
-    request_id = getattr(request.state, "request_id", "unknown")
-    answer = verify_chat_answer(review_client, question, safe_history, draft, req.response_language)
-    logger.info("Chat review complete request_id=%s elapsed_ms=%.1f",
-                request_id, (time.monotonic() - started_at) * 1000)
-    return {"answer": answer, "request_id": request_id}
-
-
-# ============================================================
-# OCR - size limit + binary signature validation
-# ============================================================
-
-def detect_image_mime(data: bytes) -> str | None:
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
 
 
 @app.post("/ocr")
