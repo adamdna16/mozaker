@@ -75,12 +75,25 @@ def _status_code(exc: Exception):
         return int(match.group(1)) if match else None
 
 
-def _generate_with_fallback(generate):
+def _generate_with_fallback(
+    generate, *, deadline_seconds: float | None = None,
+    max_total_attempts: int | None = None, on_attempt=None,
+):
     last_error = None
     all_models_failed_with_503 = True
+    deadline = time.monotonic() + deadline_seconds if deadline_seconds else None
+    attempt_limit = max(1, int(max_total_attempts)) if max_total_attempts else None
+    total_attempts = 0
 
     for model_name in FALLBACK_MODELS:
         for attempt in range(len(SAME_MODEL_RETRY_DELAYS) + 1):
+            if attempt_limit is not None and total_attempts >= attempt_limit:
+                break
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("AI request exceeded its overall time budget") from last_error
+            total_attempts += 1
+            if on_attempt:
+                on_attempt(model_name, total_attempts)
             try:
                 return generate(model_name)
             except Exception as exc:
@@ -89,29 +102,42 @@ def _generate_with_fallback(generate):
                 status = _status_code(exc)
 
                 if status in (500, 503) and attempt < len(SAME_MODEL_RETRY_DELAYS):
-                    time.sleep(SAME_MODEL_RETRY_DELAYS[attempt])
+                    delay = SAME_MODEL_RETRY_DELAYS[attempt]
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= delay:
+                            raise TimeoutError("AI request exceeded its overall time budget") from exc
+                        delay = min(delay, remaining)
+                    time.sleep(delay)
                     continue
 
-                all_models_failed_with_503 = (
-                    all_models_failed_with_503 and status == 503
-                )
+                all_models_failed_with_503 = all_models_failed_with_503 and status == 503
                 if not _is_retryable(exc):
                     raise
                 break
 
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeoutError("AI request exceeded its overall time budget") from last_error
     if all_models_failed_with_503:
         raise RuntimeError(SERVICE_BUSY_MESSAGE) from last_error
     raise RuntimeError("تعذر الوصول إلى خدمة الذكاء الاصطناعي حاليًا.") from last_error
 
 
-def generate_content_with_fallback(client: Any, *, contents: Any, config: Any = None):
-    """Try each model, retrying transient 500/503 errors before falling back."""
+def generate_content_with_fallback(
+    client: Any, *, contents: Any, config: Any = None,
+    deadline_seconds: float | None = None,
+    max_total_attempts: int | None = None,
+    on_attempt=None,
+):
+    """Try configured models, optionally enforcing a wall-clock and attempt budget."""
     return _generate_with_fallback(
         lambda model_name: client.models.generate_content(
             model=model_name, contents=contents, config=config
         ),
+        deadline_seconds=deadline_seconds,
+        max_total_attempts=max_total_attempts,
+        on_attempt=on_attempt,
     )
-
 
 def generate_content_stream_with_fallback(
     client: Any, *, contents: Any, config: Any = None,
