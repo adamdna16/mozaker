@@ -520,7 +520,8 @@ def chat_stream(req: ChatReq, request: Request):
             first_chunk_at = None
             selected_model = "unknown"
             attempts = 0
-            answer_parts: list[str] = []
+            answer_chars = 0
+            has_answer = False
             last_chunk = None
 
             def on_attempt(model_name: str, attempt_number: int):
@@ -554,7 +555,8 @@ def chat_stream(req: ChatReq, request: Request):
                     last_chunk = chunk
                     chunk_text = getattr(chunk, "text", None)
                     if chunk_text:
-                        answer_parts.append(chunk_text)
+                        answer_chars += len(chunk_text)
+                        has_answer = has_answer or bool(chunk_text.strip())
                         result_queue.put(chunk_text)
 
                 elapsed_ms = (time.monotonic() - started_at) * 1000
@@ -562,9 +564,9 @@ def chat_stream(req: ChatReq, request: Request):
                     "Chat generation complete request_id=%s model=%s attempts=%s first_chunk_ms=%s generation_ms=%.1f chars=%s",
                     request_id, selected_model, attempts,
                     round((first_chunk_at - started_at) * 1000, 1) if first_chunk_at else "none",
-                    elapsed_ms, sum(map(len, answer_parts)),
+                    elapsed_ms, answer_chars,
                 )
-                if not "".join(answer_parts).strip():
+                if not has_answer:
                     result_queue.put(_chat_error_event("empty", 502, request_id,
                                                        "وصل رد فارغ من الخدمة. اضغط إعادة المحاولة."))
                 else:
