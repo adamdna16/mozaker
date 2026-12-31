@@ -412,6 +412,16 @@ def verify_chat_answer(
 {{"verified":true,"answer":"الإجابة النهائية"}}
 أو عند عدم القدرة على التحقق:
 {{"verified":false,"answer":""}}"""
+    review_started = time.monotonic()
+    review_attempts = 0
+    review_model = "unknown"
+
+    def on_review_attempt(model_name: str, attempt_number: int):
+        nonlocal review_attempts, review_model
+        review_attempts, review_model = attempt_number, model_name
+        logger.info("Chat review model attempt model=%s attempt=%s/%s",
+                    model_name, attempt_number, CHAT_MAX_MODEL_ATTEMPTS)
+
     try:
         response = generate_content_with_fallback(
             client, contents=prompt,
@@ -420,7 +430,12 @@ def verify_chat_answer(
                 temperature=0,
                 thinking_config=types.ThinkingConfig(thinking_level="LOW"),
             ),
+            deadline_seconds=CHAT_TOTAL_TIMEOUT_SECONDS,
+            max_total_attempts=CHAT_MAX_MODEL_ATTEMPTS,
+            on_attempt=on_review_attempt,
         )
+        logger.info("Chat review generation complete model=%s attempts=%s elapsed_ms=%.1f",
+                    review_model, review_attempts, (time.monotonic() - review_started) * 1000)
         payload = parse_json(response.text)
         verified = payload.get("verified") is True
         final_answer = sanitize_plain_text(payload.get("answer", ""), max_len=12000)
