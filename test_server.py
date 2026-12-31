@@ -594,10 +594,10 @@ class FakeTeacherReviewModels:
     def generate_content(self, **kwargs):
         return SimpleNamespace(text='{"verified": false, "answer": ""}')
 class FakeTeacherReviewClient:
-    models = FakeReviewModels()
+    models = FakeTeacherReviewModels()
 
 classroom_review = classroom._verify_teacher_response(
-    FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
+    FakeTeacherReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
     "مسودة إجابة", [], "", "both",
 )
 check("classroom verifier rejects unconfirmed explanations",
