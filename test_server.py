@@ -51,8 +51,7 @@ check("fallback candidates contain only allowlisted free models",
 
 check("fallback list uses documented Free Tier models including temporary 3.6 Flash access",
       model_fallback.FALLBACK_MODELS == (
-          "gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash",
-          "gemini-4-hydrogen", "gemini-3.5-flash-lite"
+          "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"
       ))
 
 # HTTP 500/503 retries the same model after 1s and 3s before fallback.
@@ -96,8 +95,8 @@ with patch.object(model_fallback.time, "sleep") as sleep_500:
     )
 check("500 also retries same model twice with increasing delays",
       retry_500_result.text == "backup-after-500"
-      and retry_500_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-helium"]
-      and [call.args[0] for call in sleep_500.call_args_list] == [1, 3])
+      and retry_500_models.calls[:4] == [model_fallback.MODEL] * 3 + ["gemini-3.6-flash"]
+      and [call.args[0] for call in sleep_500.call_args_list] == [1, 2])
 
 class Always503Models:
     def __init__(self):
@@ -172,12 +171,100 @@ fake_client = SimpleNamespace(models=fake_models)
 fallback_response = model_fallback.generate_content_with_fallback(fake_client, contents="test")
 check("text generation falls back after unavailable model error",
       fallback_response.text == "fallback-ok"
-      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-helium"])
+      and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-3.6-flash"])
 fake_models.calls.clear()
 stream_response = model_fallback.generate_content_stream_with_fallback(fake_client, contents="test")
-check("streaming generation falls back before exposing a partial answer",
-      len(stream_response) == 1 and stream_response[0].text == "stream-ok"
-      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-helium"])
+first_stream_chunk = next(stream_response)
+check("streaming generation falls back before exposing its first chunk",
+      first_stream_chunk.text == "stream-ok"
+      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-3.6-flash"])
+
+# A successful first chunk must be yielded before the producer advances.
+stream_progress = []
+class IncrementalStreamModels:
+    def generate_content_stream(self, **kwargs):
+        def chunks():
+            stream_progress.append("first")
+            yield SimpleNamespace(text="first-part")
+            stream_progress.append("second")
+            yield SimpleNamespace(text="second-part")
+        return chunks()
+incremental = model_fallback.generate_content_stream_with_fallback(
+    SimpleNamespace(models=IncrementalStreamModels()), contents="test"
+)
+first_part = next(incremental)
+check("stream yields first part without consuming later parts",
+      first_part.text == "first-part" and stream_progress == ["first"])
+second_part = next(incremental)
+check("stream continues to yield subsequent parts in order",
+      second_part.text == "second-part" and stream_progress == ["first", "second"])
+
+# A retryable error before any chunk may move to the next model.
+class BeforeFirstChunkError(Exception):
+    status_code = 429
+class FailBeforeFirstChunkModels:
+    def __init__(self): self.calls = []
+    def generate_content_stream(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        if len(self.calls) == 1:
+            def fail():
+                raise BeforeFirstChunkError("quota")
+                yield
+            return fail()
+        return iter([SimpleNamespace(text="fallback-part")])
+before_models = FailBeforeFirstChunkModels()
+before_stream = model_fallback.generate_content_stream_with_fallback(
+    SimpleNamespace(models=before_models), contents="test", max_total_attempts=2
+)
+before_chunk = next(before_stream)
+check("stream failure before first chunk falls back safely",
+      before_chunk.text == "fallback-part" and len(before_models.calls) == 2)
+
+# Once a chunk is exposed, a stream failure is surfaced without switching models.
+class AfterFirstChunkModels:
+    def __init__(self): self.calls = []
+    def generate_content_stream(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        def chunks():
+            yield SimpleNamespace(text="partial-answer")
+            raise Synthetic503Error()
+        return chunks()
+after_models = AfterFirstChunkModels()
+after_stream = model_fallback.generate_content_stream_with_fallback(
+    SimpleNamespace(models=after_models), contents="test"
+)
+partial = next(after_stream)
+try:
+    next(after_stream)
+    after_error = False
+except Synthetic503Error:
+    after_error = True
+check("stream failure after first chunk does not retry or switch models",
+      partial.text == "partial-answer" and after_error
+      and after_models.calls == [model_fallback.MODEL])
+
+# The overall deadline is checked before starting another model request.
+deadline_calls = []
+class DeadlineModels:
+    def generate_content_stream(self, **kwargs):
+        deadline_calls.append(kwargs["model"])
+        return iter([SimpleNamespace(text="never")])
+try:
+    next(model_fallback.generate_content_stream_with_fallback(
+        SimpleNamespace(models=DeadlineModels()), contents="test", deadline_seconds=0.000001
+    ))
+    deadline_raised = False
+except TimeoutError:
+    deadline_raised = True
+check("stream total deadline stops work before it starts",
+      deadline_raised and not deadline_calls)
+check("streaming helper contains no eager list buffering",
+      "list(" not in __import__("inspect").getsource(model_fallback.generate_content_stream_with_fallback))
+check("chat sets low thinking and bounded request/overall timeouts",
+      'thinking_level="LOW"' in __import__("inspect").getsource(server.chat_stream)
+      and server.CHAT_HTTP_TIMEOUT_MS <= 60000
+      and server.CHAT_TOTAL_TIMEOUT_SECONDS < 180
+      and server.CHAT_MAX_MODEL_ATTEMPTS <= 5)
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
