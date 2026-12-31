@@ -39,7 +39,7 @@ from security import (
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-from model_fallback import MODEL, generate_content_with_fallback, generate_content_stream_with_fallback
+from model_fallback import CHAT_MODELS, EmptyStreamError, MODEL, SERVICE_BUSY_MESSAGE, generate_content_with_fallback, generate_content_stream_with_fallback
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 10000
@@ -78,6 +78,12 @@ logger = logging.getLogger("mozaker.server")
 _client = None
 _client_lock = threading.Lock()
 _limiter = SlidingWindowLimiter()
+_chat_client = None
+_chat_client_lock = threading.Lock()
+
+CHAT_HTTP_TIMEOUT_MS = max(5000, min(30000, int(os.getenv("CHAT_HTTP_TIMEOUT_MS", "28000"))))
+CHAT_TOTAL_TIMEOUT_SECONDS = max(30, min(165, int(os.getenv("CHAT_TOTAL_TIMEOUT_SECONDS", "155"))))
+CHAT_MAX_MODEL_ATTEMPTS = 5
 
 
 def get_client():
@@ -92,8 +98,38 @@ def get_client():
             if not api_key:
                 raise RuntimeError("GEMINI_API_KEY is not configured")
             from google import genai
-            _client = genai.Client(api_key=api_key)
+            from google.genai import types
+            # SDK v3 defaults to v1; retain the prior v1beta API for non-chat routes.
+            _client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(api_version="v1beta"),
+            )
     return _client
+
+
+def get_chat_client():
+    """Create a chat-only client with bounded HTTP calls; exam/OCR clients stay unchanged."""
+    global _chat_client
+    if _chat_client is not None:
+        return _chat_client
+
+    with _chat_client_lock:
+        if _chat_client is None:
+            api_key = os.getenv("GEMINI_API_KEY")
+            if not api_key:
+                raise RuntimeError("GEMINI_API_KEY is not configured")
+            from google import genai
+            from google.genai import types
+
+            _chat_client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(
+                    api_version="v1beta",
+                    timeout=CHAT_HTTP_TIMEOUT_MS,
+                    retry_options=types.HttpRetryOptions(attempts=1),
+                ),
+            )
+    return _chat_client
 
 # ============================================================
 # Application lifecycle and shared resources
@@ -333,74 +369,9 @@ def catalog():
 # Chat streaming
 # ============================================================
 
-def verify_chat_answer(
-    client: Any,
-    question: str,
-    history: list[dict[str, Any]],
-    draft: str,
-    response_language: str = "auto",
-) -> str:
-    """Review a draft answer in a separate model call; fail closed when verification is inconclusive."""
-    from google.genai import types
-
-    context = []
-    for item in history[-6:]:
-        if isinstance(item, dict):
-            role = "الطالب" if item.get("role") == "user" else "مُذاكِر"
-            content = sanitize_plain_text(item.get("content", ""), max_len=6000)
-            if content:
-                context.append(f"{role}: {content}")
-    if response_language == "auto":
-        response_language = "en" if len(re.findall(r"[A-Za-z]", question)) > len(re.findall(r"[ء-ي]", question)) else "ar"
-    language = {"ar": "Arabic", "en": "English", "both": "Arabic and English"}.get(response_language, "Arabic")
-    question_block = wrap_untrusted_text("student_question", question, max_len=MAX_CHAT_MESSAGE_CHARS)
-    history_block = wrap_untrusted_text("chat_history", chr(10).join(context), max_len=12000)
-    draft_block = wrap_untrusted_text("draft_answer", draft, max_len=12000)
-    prompt = f"""أنت مراجع دقيق لإجابة تعليمية قبل عرضها على طالب.
-السؤال الحالي:
-{question_block}
-السياق السابق:
-{history_block}
-المسودة المطلوب مراجعتها:
-{draft_block}
-
-تحقق من صحة كل معلومة وخطوة حسابية، وأعد حل المسائل الرياضية بنفسك. افحص الوحدات والشروط، ولا تفترض صحة المسودة.
-- إذا كانت الإجابة صحيحة وكاملة، أعدها بعد تحسينها عند الحاجة.
-- إذا وجدت خطأ واضحًا، صححه بالكامل فقط عندما تكون متأكدًا من التصحيح.
-- إذا كان السؤال ناقص المعطيات أو يعتمد على كتاب/صورة غير متاحة أو لم تستطع التحقق من الإجابة بثقة، ارفض الإجابة.
-- لا توافق لمجرد أن الإجابة تبدو معقولة.
-- أجب باللغة المحددة ({language}) مع الحفاظ على المصطلحات العلمية والرياضية الدقيقة. في وضع اللغتين اكتب السؤال أو الفكرة بالإنجليزية ثم معناها بالعربية.
-أعد JSON فقط:
-{{"verified":true,"answer":"الإجابة النهائية"}}
-أو عند عدم القدرة على التحقق:
-{{"verified":false,"answer":""}}"""
-    try:
-        response = generate_content_with_fallback(
-            client, contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0,
-            ),
-        )
-        payload = parse_json(response.text)
-        verified = payload.get("verified") is True
-        final_answer = sanitize_plain_text(payload.get("answer", ""), max_len=12000)
-        if verified and final_answer:
-            return final_answer
-    except Exception:
-        # A verifier outage must not discard a successfully generated draft.
-        # Keep the answer visible, clearly marked as not independently verified.
-        logger.exception("Chat answer verification failed; returning unverified draft")
-        if response_language == "en":
-            return draft + "\n\nNote: Independent verification was unavailable; please double-check this answer."
-        if response_language == "both":
-            return draft + "\n\nتنبيه: تعذر التحقق المستقل من الإجابة. Please double-check it."
-        return draft + "\n\nتنبيه: تعذر التحقق المستقل من الإجابة؛ يُرجى مراجعتها مع الكتاب."
-    if response_language == "en":
-        return "I can’t verify this answer confidently from the information available. Please share the full question or check it with your teacher."
-    if response_language == "both":
-        return "I can’t verify this answer confidently yet. مش قادر أتأكد من الإجابة بثقة من المعلومات المتاحة. Please share the full question / ابعت السؤال كامل."
-    return "مش قادر أتأكد من الإجابة بثقة من المعلومات المتاحة. ابعت نص السؤال كامل أو صورة واضحة، وراجعها مع مدرسك."
+def _chat_error_event(kind: str, code: int, request_id: str, message: str) -> str:
+    payload = {"kind": kind, "code": code, "request_id": request_id, "message": message}
+    return "[MOZAKER_ERROR]" + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
 @app.post("/chat_stream")
@@ -408,130 +379,157 @@ def chat_stream(req: ChatReq, request: Request):
     enforce_rate_limit(request, "chat")
     if req.response_language not in {"auto", "ar", "en", "both"}:
         raise HTTPException(status_code=400, detail="لغة الرد غير صحيحة.")
-
     message = sanitize_plain_text(req.message, max_len=MAX_CHAT_MESSAGE_CHARS)
     if not message:
         raise HTTPException(status_code=422, detail="الرسالة لا يمكن أن تكون فارغة.")
     try:
-        gemini_client = get_client()
+        gemini_client = get_chat_client()
     except RuntimeError:
-        raise HTTPException(
-            status_code=503,
-            detail="خدمة المساعد الذكي غير مهيأة حاليًا. حاول مرة أخرى لاحقًا.",
-        )
+        raise HTTPException(status_code=503, detail="خدمة المساعد الذكي غير مهيأة حاليًا. حاول مرة أخرى لاحقًا.")
 
     from google.genai import types
-
     turns: list[list[str]] = []
     for item in req.history[-MAX_HISTORY_TURNS:]:
         if not isinstance(item, dict):
             continue
-        role_value = item.get("role")
-        role = "user" if role_value == "user" else "model"
+        role = "user" if item.get("role") == "user" else "model"
         content = sanitize_plain_text(item.get("content", ""), max_len=MAX_CHAT_MESSAGE_CHARS)
         if content:
             turns.append([role, content])
-
     turns.append(["user", message])
-
-    # Gemini conversation history must start with user and alternate roles.
     while turns and turns[0][0] != "user":
         turns.pop(0)
-
     merged: list[list[str]] = []
     for role, content in turns:
         if merged and merged[-1][0] == role:
             merged[-1][1] += "\n" + content
         else:
             merged.append([role, content])
+    contents = [types.Content(role=role, parts=[types.Part(text=content)]) for role, content in merged]
 
-    contents = [
-        types.Content(role=role, parts=[types.Part(text=content)])
-        for role, content in merged
-    ]
-    effective_chat_language = req.response_language
-    if effective_chat_language == "auto":
-        arabic_chars = len(re.findall(r"[ء-ي]", message))
-        english_chars = len(re.findall(r"[A-Za-z]", message))
-        effective_chat_language = "en" if english_chars > arabic_chars else "ar"
+    language = req.response_language
+    if language == "auto":
+        ar = len(re.findall(r"[ء-ي]", message))
+        en = len(re.findall(r"[A-Za-z]", message))
+        language = "en" if en > ar else "ar"
+    system_prompt = SYSTEM_PROMPT
+    if language == "ar":
+        system_prompt += "\nأجب دائمًا بالعربية."
+    elif language == "en":
+        system_prompt += "\nAlways answer in clear English."
+    elif language == "both":
+        system_prompt += "\nAnswer in both English and Arabic, pairing key academic terms in both languages."
 
-    chat_system_prompt = SYSTEM_PROMPT
-    if effective_chat_language == "ar":
-        chat_system_prompt += "\nأجب دائمًا بالعربية."
-    elif effective_chat_language == "en":
-        chat_system_prompt += "\nAlways answer in clear English."
-    elif effective_chat_language == "both":
-        chat_system_prompt += "\nAnswer in both English and Arabic, pairing key academic terms in both languages."
+    request_id = getattr(request.state, "request_id", "unknown")
 
     def generate():
-        # Model generation and verification are synchronous and can take a while.
-        # Run them in a worker and emit periodic keepalives so hosting proxies do
-        # not close an otherwise healthy but temporarily quiet response stream.
-        result_queue: queue.Queue[str] = queue.Queue()
+        result_queue: queue.Queue[Any] = queue.Queue()
+        finished = object()
 
         def produce_answer():
+            started_at = time.monotonic()
+            first_chunk_at = None
+            selected_model = "unknown"
+            attempts = 0
+            answer_chars = 0
+            has_answer = False
             last_chunk = None
-            answer_parts: list[str] = []
+
+            def on_attempt(model_name: str, attempt_number: int):
+                nonlocal selected_model, attempts
+                selected_model, attempts = model_name, attempt_number
+                logger.info("Chat model attempt request_id=%s model=%s attempt=%s/%s",
+                            request_id, model_name, attempt_number, CHAT_MAX_MODEL_ATTEMPTS)
+
+            def on_first_chunk(model_name: str, attempt_number: int):
+                nonlocal first_chunk_at
+                if first_chunk_at is None:
+                    first_chunk_at = time.monotonic()
+                    logger.info("Chat first chunk request_id=%s model=%s attempt=%s elapsed_ms=%.1f",
+                                request_id, model_name, attempt_number,
+                                (first_chunk_at - started_at) * 1000)
+
             try:
                 stream_chunks = generate_content_stream_with_fallback(
                     gemini_client,
                     contents=contents,
                     config=types.GenerateContentConfig(
-                        system_instruction=chat_system_prompt,
+                        system_instruction=system_prompt,
+                        thinking_config=types.ThinkingConfig(thinking_level="LOW"),
                     ),
+                    deadline_seconds=CHAT_TOTAL_TIMEOUT_SECONDS,
+                    max_total_attempts=CHAT_MAX_MODEL_ATTEMPTS,
+                    on_attempt=on_attempt,
+                    on_first_chunk=on_first_chunk,
                 )
                 for chunk in stream_chunks:
                     last_chunk = chunk
                     chunk_text = getattr(chunk, "text", None)
                     if chunk_text:
-                        answer_parts.append(chunk_text)
-                draft = "".join(answer_parts).strip()
-                if not draft:
-                    raise ValueError("Chat generation returned an empty answer")
-                # Do not expose an unverified draft to the student.
-                answer = verify_chat_answer(
-                    gemini_client, message, req.history, draft, req.response_language
+                        answer_chars += len(chunk_text)
+                        has_answer = has_answer or bool(chunk_text.strip())
+                        result_queue.put(chunk_text)
+
+                elapsed_ms = (time.monotonic() - started_at) * 1000
+                logger.info(
+                    "Chat generation complete request_id=%s model=%s attempts=%s first_chunk_ms=%s generation_ms=%.1f chars=%s",
+                    request_id, selected_model, attempts,
+                    round((first_chunk_at - started_at) * 1000, 1) if first_chunk_at else "none",
+                    elapsed_ms, answer_chars,
                 )
-                result_queue.put(answer)
-            except Exception:
-                request_id = getattr(request.state, "request_id", "unknown")
-                logger.exception("Chat generation failed request_id=%s", request_id)
-                if req.response_language == "en":
-                    error_message = (
-                        "The chat service could not generate a response. "
-                        "Please try again. If it keeps failing, share this reference: "
-                        + str(request_id)
-                    )
-                elif req.response_language == "both":
-                    error_message = (
-                        "The chat service could not generate a response. "
-                        "تعذر توليد الرد حاليًا. حاول مرة أخرى. Reference: "
-                        + str(request_id)
-                    )
+                if not has_answer:
+                    result_queue.put(_chat_error_event("empty", 502, request_id,
+                                                       "وصل رد فارغ من الخدمة. اضغط إعادة المحاولة."))
                 else:
-                    error_message = (
-                        "تعذر توليد الرد حاليًا. حاول مرة أخرى بعد قليل. "
-                        "رقم متابعة المشكلة: " + str(request_id)
-                    )
-                result_queue.put("\n\n[MOZAKER_ERROR]" + error_message)
+                    result_queue.put("[MOZAKER_DONE]")
+            except Exception as exc:
+                elapsed_ms = (time.monotonic() - started_at) * 1000
+                raw_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+                try:
+                    code = int(raw_code) if raw_code is not None else 500
+                except (TypeError, ValueError):
+                    code = 500
+                if str(exc) == SERVICE_BUSY_MESSAGE:
+                    code = 503
+                elif "تعذر الوصول إلى خدمة الذكاء الاصطناعي" in str(exc):
+                    code = 502
+                timed_out = (isinstance(exc, TimeoutError) or code in (408, 504)
+                             or "timeout" in type(exc).__name__.lower()
+                             or "timeout" in str(exc).lower())
+                empty_response = isinstance(exc, EmptyStreamError)
+                kind = "empty" if empty_response else "timeout" if timed_out else "server"
+                code = 502 if empty_response else 504 if timed_out else code
+                logger.exception(
+                    "Chat stream failed request_id=%s model=%s attempts=%s first_chunk_ms=%s generation_ms=%.1f code=%s",
+                    request_id, selected_model, attempts,
+                    round((first_chunk_at - started_at) * 1000, 1) if first_chunk_at else "none",
+                    elapsed_ms, code,
+                )
+                message_text = (
+                    "وصل رد فارغ من الخدمة. اضغط إعادة المحاولة."
+                    if empty_response else
+                    "انتهت مهلة الرد. الجزء الظاهر غير مكتمل إن وُجد."
+                    if timed_out else
+                    "حدث خطأ أثناء توليد الرد. الجزء الظاهر غير مكتمل إن وُجد."
+                )
+                result_queue.put(_chat_error_event(kind, code, request_id, message_text))
             finally:
                 usage = getattr(last_chunk, "usage_metadata", None)
                 if usage:
-                    logger.info(
-                        "Chat token usage: %s",
-                        getattr(usage, "total_token_count", "unknown"),
-                    )
+                    logger.info("Chat token usage request_id=%s total_tokens=%s",
+                                request_id, getattr(usage, "total_token_count", "unknown"))
+                result_queue.put(finished)
 
-        worker = threading.Thread(target=produce_answer, daemon=True)
-        worker.start()
+        threading.Thread(target=produce_answer, daemon=True).start()
         while True:
             try:
-                result = result_queue.get(timeout=10)
+                item = result_queue.get(timeout=10)
             except queue.Empty:
                 yield "[MOZAKER_KEEPALIVE]"
                 continue
-            yield result
-            break
+            if item is finished:
+                break
+            yield item
 
     return StreamingResponse(
         generate(),
@@ -540,13 +538,10 @@ def chat_stream(req: ChatReq, request: Request):
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-cache, no-transform",
             "X-Accel-Buffering": "no",
+            "X-Request-ID": request_id,
         },
     )
 
-
-# ============================================================
-# OCR - size limit + binary signature validation
-# ============================================================
 
 def detect_image_mime(data: bytes) -> str | None:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):

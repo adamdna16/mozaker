@@ -36,7 +36,6 @@
     "اعمل لي جدول مذاكرة ذكي ليومي",
     "إنت مين؟",
   ];
-  const DIACRITICS_RE = /[\u064B-\u065F\u0670]/;
 
   const store = {
     get(key, fallback) {
@@ -130,7 +129,7 @@
   window.addEventListener("resize", syncViewport);
 
   /* ===== Message Rendering (Zero innerHTML!) ===== */
-  function buildBubbleRow(roleClass, text, imgUrl, isErr = false) {
+  function buildBubbleRow(roleClass, text, imgUrl, isErr = false, actions = {}) {
     const row = document.createElement("div");
     row.className = "msg-row " + roleClass + (isErr ? " err" : "");
 
@@ -145,22 +144,29 @@
     bubble.append(document.createTextNode(text));
     row.append(bubble);
 
-    if (text && !isErr) {
+    if (text && (!isErr || actions.retry)) {
       const tools = document.createElement("div");
       tools.className = "msg-tools";
-      const copyBtn = document.createElement("button");
-      copyBtn.type = "button";
-      copyBtn.className = "copy-mini";
-      copyBtn.textContent = "نسخ";
-      copyBtn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(bubble.textContent || text);
-          showToast("تم النسخ");
-        } catch {
-          showToast("تعذر النسخ تلقائيًا");
-        }
-      });
-      tools.append(copyBtn);
+      const addTool = (label, handler, disabled = false) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "copy-mini";
+        button.textContent = label;
+        button.disabled = disabled;
+        if (handler) button.addEventListener("click", handler);
+        tools.append(button);
+      };
+      if (!isErr) {
+        addTool("نسخ", async () => {
+          try {
+            await navigator.clipboard.writeText(bubble.textContent || text);
+            showToast("تم النسخ");
+          } catch {
+            showToast("تعذر النسخ تلقائيًا");
+          }
+        });
+      }
+      if (actions.retry) addTool("إعادة المحاولة", actions.retry);
       row.append(tools);
     }
 
@@ -214,13 +220,16 @@
 
     cur.msgs.forEach((m) => {
       const note = m.pic && !imgs.has(m) ? "[صورة مرفقة]\n" : "";
-      buildBubbleRow(m.role === "user" ? "u" : "b", note + m.content, imgs.get(m), Boolean(m.err));
+      const actions = m.role !== "assistant" ? {} : (m.err || m.incomplete
+        ? { retry: () => retryMessage(cur, m) }
+        : {});
+      buildBubbleRow(m.role === "user" ? "u" : "b", note + m.content, imgs.get(m), Boolean(m.err), actions);
     });
 
     const state = live.get(cur);
     if (state) {
-      const built = buildBubbleRow("b", state.text || "بيفكّر", null, false);
-      built.bubble.className = state.text ? "bubble streaming" : "bubble typing";
+      const built = buildBubbleRow("b", state.full || "بيفكّر", null, false);
+      built.bubble.className = state.full ? "bubble streaming" : "bubble typing";
       state.el = built.bubble;
     }
 
@@ -427,56 +436,90 @@
   }
 
   /* ===== Streaming Chat Engine ===== */
-  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-
   function paintStreaming(chat, state) {
     if (cur !== chat || !state.el) return;
     const follow = isNearBottom(96);
     state.el.className = "bubble streaming";
-    state.el.textContent = state.text;
-    if (follow) {
-      viewport.scrollTop = viewport.scrollHeight;
-    }
+    state.el.textContent = state.full;
+    if (follow) viewport.scrollTop = viewport.scrollHeight;
     updateJumpButton();
   }
 
-  function startTyper(chat, state) {
-    return setInterval(() => {
-      if (state.text.length >= state.full.length) return;
-      const backlog = state.full.length - state.text.length;
-      const step = Math.min(12, Math.max(2, Math.ceil(backlog / 24)));
-      let n = state.text.length + step;
-      while (n < state.full.length && DIACRITICS_RE.test(state.full[n])) n++;
-      state.text = state.full.slice(0, n);
-      paintStreaming(chat, state);
-    }, 18);
+  function appendVisible(chat, state, text) {
+    if (!text) return;
+    state.full += text;
+    paintStreaming(chat, state);
   }
 
   async function ask(chat, state) {
     const last = chat.msgs[chat.msgs.length - 1];
-    const history = chat.msgs
-      .slice(0, -1)
+    const history = chat.msgs.slice(0, -1)
       .filter((m) => !m.err)
       .slice(-10)
-      .map((m) => ({
-        role: m.role,
-        content: m.role === "user" ? fullText(m) : m.content,
-      }));
+      .map((m) => ({ role: m.role, content: m.role === "user" ? fullText(m) : m.content }));
 
     const ctl = new AbortController();
     state.ctl = ctl;
-    const timeout = setTimeout(() => ctl.abort(), 180000);
+    const timeout = setTimeout(() => ctl.abort(), 170000);
     let failed = false;
+    let incomplete = false;
     let stoppedByUser = false;
+    let completed = false;
+    let protocolError = null;
     state.full = "";
-    const typer = startTyper(chat, state);
+
+    const keepaliveMarker = "[MOZAKER_KEEPALIVE]";
+    const doneMarker = "[MOZAKER_DONE]";
+    const errorMarker = "[MOZAKER_ERROR]";
+    const markers = [keepaliveMarker, doneMarker, errorMarker];
+    let protocolBuffer = "";
+
+    const parseProtocol = (chunk, flush = false) => {
+      protocolBuffer += chunk;
+      while (protocolBuffer) {
+        let found = null;
+        for (const marker of markers) {
+          const at = protocolBuffer.indexOf(marker);
+          if (at !== -1 && (!found || at < found.at)) found = { marker, at };
+        }
+        if (!found) {
+          if (flush) {
+            appendVisible(chat, state, protocolBuffer);
+            protocolBuffer = "";
+            break;
+          }
+          let hold = 0;
+          for (const marker of markers) {
+            const max = Math.min(protocolBuffer.length, marker.length - 1);
+            for (let n = max; n > hold; n--) {
+              if (protocolBuffer.endsWith(marker.slice(0, n))) hold = n;
+            }
+          }
+          appendVisible(chat, state, protocolBuffer.slice(0, protocolBuffer.length - hold));
+          protocolBuffer = protocolBuffer.slice(protocolBuffer.length - hold);
+          break;
+        }
+        if (found.at) appendVisible(chat, state, protocolBuffer.slice(0, found.at));
+        protocolBuffer = protocolBuffer.slice(found.at + found.marker.length);
+        if (found.marker === keepaliveMarker) continue;
+        if (found.marker === doneMarker) {
+          completed = true;
+          continue;
+        }
+        let lineEnd = protocolBuffer.indexOf("\n");
+        if (lineEnd === -1 && !flush) {
+          protocolBuffer = errorMarker + protocolBuffer;
+          break;
+        }
+        const raw = lineEnd === -1 ? protocolBuffer : protocolBuffer.slice(0, lineEnd);
+        try { protocolError = JSON.parse(raw); }
+        catch { protocolError = { kind: "server", code: 500, message: "تعذر قراءة تفاصيل الخطأ." }; }
+        protocolBuffer = lineEnd === -1 ? "" : protocolBuffer.slice(lineEnd + 1);
+      }
+    };
 
     try {
-      const payload = buildChatPayload(
-        fullText(last),
-        history,
-        responseLanguageSelect?.value || "auto",
-      );
+      const payload = buildChatPayload(fullText(last), history, responseLanguageSelect?.value || "auto");
       const r = await fetch(API_URL + "/chat_stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -484,92 +527,110 @@
         signal: ctl.signal,
       });
       if (!r.ok || !r.body) {
-        let detail = r.status === 422
-          ? "الرسالة أو سجل المحادثة طويل جدًا أو يحتوي على بيانات غير صحيحة. اختصر السؤال أو أرسل الصورة مرة أخرى."
-          : "حدث خطأ في الاتصال بالسيرفر.";
+        let detail = "";
+        let requestId = r.headers.get("x-request-id") || "";
         try {
-          const j = await r.json();
-          if (typeof j.detail === "string" && j.detail) detail = j.detail;
-        } catch {
-          // non-JSON
-        }
-        state.full = detail;
+          const data = await r.json();
+          detail = typeof data.detail === "string" ? data.detail : "";
+          requestId = data.request_id || requestId;
+        } catch { /* non-JSON server response */ }
         failed = true;
+        if (r.status === 413) {
+          state.full = detail || "حجم الرسالة أو سجل المحادثة أكبر من المسموح به. اختصر المحتوى ثم أعد المحاولة.";
+        } else if (r.status === 422) {
+          state.full = detail || "الرسالة أو سجل المحادثة طويل جدًا أو يحتوي على بيانات غير صحيحة. اختصر السؤال أو أرسل الصورة مرة أخرى.";
+        } else if (r.status === 429) {
+          state.full = detail || "طلبات كثيرة في وقت قصير. انتظر قليلًا ثم أعد المحاولة.";
+        } else if (r.status === 503) {
+          state.full = (detail || "خدمة المساعد غير متاحة حاليًا.") +
+            " (HTTP 503). " + (requestId ? "رقم الطلب: " + requestId : "");
+        } else if (r.status === 504 || r.status === 408) {
+          state.full = "انتهت مهلة الرد (HTTP " + r.status + "). " + (requestId ? "رقم الطلب: " + requestId : "");
+        } else {
+          state.full = "خطأ من السيرفر (HTTP " + r.status + "). " +
+            (requestId ? "رقم الطلب: " + requestId : "لم يصل رقم طلب.");
+        }
         return;
       }
+
       const reader = r.body.getReader();
-      const dec = new TextDecoder();
-      const keepaliveMarker = "[MOZAKER_KEEPALIVE]";
-      let pendingText = "";
-      const appendVisibleText = (chunk, flush = false) => {
-        pendingText += chunk;
-        let visible = "";
-        let markerAt;
-        while ((markerAt = pendingText.indexOf(keepaliveMarker)) !== -1) {
-          visible += pendingText.slice(0, markerAt);
-          pendingText = pendingText.slice(markerAt + keepaliveMarker.length);
-        }
-        if (flush) {
-          visible += pendingText;
-          pendingText = "";
-        } else {
-          // Retain a possible marker prefix split across network chunks.
-          let overlap = Math.min(pendingText.length, keepaliveMarker.length - 1);
-          while (overlap > 0 &&
-            pendingText.slice(-overlap) !== keepaliveMarker.slice(0, overlap)) {
-            overlap--;
-          }
-          visible += pendingText.slice(0, pendingText.length - overlap);
-          pendingText = pendingText.slice(pendingText.length - overlap);
-        }
-        state.full += visible;
-      };
+      const decoder = new TextDecoder();
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        appendVisibleText(dec.decode(value, { stream: true }));
+        parseProtocol(decoder.decode(value, { stream: true }));
       }
-      appendVisibleText(dec.decode(), true);
-      if (!state.full.trim()) throw new Error("empty");
+      parseProtocol(decoder.decode(), true);
 
-      const marker = "\n\n[MOZAKER_ERROR]";
-      const idx = state.full.indexOf(marker);
-      if (idx !== -1) {
+      if (protocolError) {
         failed = true;
-        state.full = (state.full.slice(0, idx) + "\n" + state.full.slice(idx + marker.length)).trim();
+        incomplete = Boolean(state.full.trim());
+        const kind = protocolError.kind;
+        const code = protocolError.code || (kind === "timeout" ? 504 : 500);
+        const requestId = protocolError.request_id || "";
+        const prefix = kind === "timeout" ? "انتهت مهلة الرد" :
+          kind === "empty" ? "وصل رد فارغ من الخدمة" : "حدث خطأ من السيرفر";
+        state.full += (state.full ? "\n\n" : "") + prefix + " (HTTP " + code + "). " +
+          (protocolError.message || "") + (requestId ? " رقم الطلب: " + requestId : "");
+      } else if (!completed) {
+        failed = true;
+        incomplete = Boolean(state.full.trim());
+        state.full += (state.full ? "\n\n" : "") +
+          (incomplete ? "انقطع الاتصال أثناء الرد؛ الجزء الظاهر غير مكتمل." :
+            "انقطع الاتصال قبل وصول الإجابة. تحقق من الإنترنت ثم أعد المحاولة.");
+      } else if (!state.full.trim()) {
+        failed = true;
+        state.full = "وصل رد فارغ من الخدمة. أعد المحاولة.";
       }
     } catch (err) {
       if (err?.name === "AbortError" && state.abortedByUser) {
         stoppedByUser = true;
       } else {
         failed = true;
+        incomplete = Boolean(state.full.trim());
+        let message;
+        if (err instanceof RangeError) {
+          message = "الرسالة أو سجل المحادثة طويل جدًا. اختصر المحتوى ثم أعد المحاولة. ";
+        } else if (err?.name === "AbortError") {
+          message = "انتهت مهلة انتظار الرد. ";
+        } else if (!navigator.onLine || err?.name === "TypeError") {
+          message = "انقطع الاتصال بالإنترنت. ";
+        } else {
+          message = "انقطع الاتصال أثناء الرد. ";
+        }
+        state.full += (state.full ? "\n\n" : "") + message +
+          (incomplete ? "الجزء الظاهر غير مكتمل." : "حاول الاتصال مرة أخرى ثم أعد المحاولة.");
       }
     } finally {
       clearTimeout(timeout);
-      while (!failed && !stoppedByUser && state.text.length < state.full.length) {
-        await sleep(16);
-      }
-      clearInterval(typer);
-
       const finalText = stoppedByUser
-        ? (state.text || state.full || "تم إيقاف الرد.")
-        : failed
-          ? (state.full || "حصل خطأ في الاتصال بالسيرفر. جرّب مرة تانية بعد شوية.")
-          : state.full;
-
+        ? (state.full || "تم إيقاف الرد.")
+        : state.full || "وصل رد فارغ من الخدمة. أعد المحاولة.";
       chat.msgs.push({
         role: "assistant",
         content: finalText,
         err: failed,
+        incomplete,
       });
       live.delete(chat);
       saveAll();
-      if (cur === chat) {
-        render({ preserveScroll: true });
-      } else {
-        renderList();
-      }
+      if (cur === chat) render({ preserveScroll: true });
+      else renderList();
     }
+  }
+
+  function retryMessage(chat, failedMessage) {
+    if (live.has(chat)) return;
+    const index = chat.msgs.indexOf(failedMessage);
+    if (index < 0) return;
+    const hasQuestion = chat.msgs.slice(0, index).some((m) => m.role === "user");
+    if (!hasQuestion) return;
+    chat.msgs.splice(index);
+    const state = { full: "", el: null, ctl: null, abortedByUser: false };
+    live.set(chat, state);
+    saveAll();
+    if (cur === chat) render({ stickBottom: true });
+    queue = queue.then(() => ask(chat, state));
   }
 
   function send(text, attachment) {
@@ -588,7 +649,7 @@
     if (chat.title === NEW_TITLE) chat.title = msg.content.slice(0, 36);
     if (!chats.includes(chat)) chats.unshift(chat);
 
-    const state = { text: "", full: "", el: null, ctl: null, abortedByUser: false };
+    const state = { full: "", el: null, ctl: null, abortedByUser: false };
     live.set(chat, state);
     saveAll();
     render({ stickBottom: true });

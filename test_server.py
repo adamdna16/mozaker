@@ -46,6 +46,13 @@ check("exam supports Arabic, English, and bilingual output",
       set(server.RESPONSE_LANGUAGE_INSTRUCTIONS) == {"ar", "en", "both"})
 check("default chat model is the stable primary model",
       model_fallback.MODEL == "gemini-3.8-flash")
+check("OCR image MIME detector accepts supported binary signatures",
+      server.detect_image_mime(b"\x89PNG\r\n\x1a\nrest") == "image/png"
+      and server.detect_image_mime(b"\xff\xd8\xffrest") == "image/jpeg"
+      and server.detect_image_mime(b"GIF89arest") == "image/gif"
+      and server.detect_image_mime(b"RIFF1234WEBPrest") == "image/webp"
+      and server.detect_image_mime(b"not an image") is None)
+
 check("fallback candidates contain only allowlisted free models",
       set(model_fallback.FALLBACK_MODELS).issubset(set(model_fallback.FREE_MODELS)))
 
@@ -53,6 +60,10 @@ check("fallback list uses documented Free Tier models including temporary 3.6 Fl
       model_fallback.FALLBACK_MODELS == (
           "gemini-3.8-flash", "gemini-helium", "gemini-3.6-flash",
           "gemini-4-hydrogen", "gemini-3.5-flash-lite"
+      ))
+check("chat models all have documented LOW thinking support",
+      model_fallback.CHAT_MODELS == (
+          "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"
       ))
 
 # HTTP 500/503 retries the same model after 1s and 3s before fallback.
@@ -175,9 +186,162 @@ check("text generation falls back after unavailable model error",
       and fake_models.calls[:2] == ["gemini-3.8-flash", "gemini-helium"])
 fake_models.calls.clear()
 stream_response = model_fallback.generate_content_stream_with_fallback(fake_client, contents="test")
-check("streaming generation falls back before exposing a partial answer",
-      len(stream_response) == 1 and stream_response[0].text == "stream-ok"
-      and fake_models.calls[:2] == ["stream:gemini-3.8-flash", "stream:gemini-helium"])
+first_stream_chunk = next(stream_response)
+check("streaming generation falls back before exposing its first chunk",
+      first_stream_chunk.text == "stream-ok"
+      and fake_models.calls[:1] == ["stream:gemini-3.5-flash-lite"])
+
+# Chat 500/503 errors switch to the next model immediately, without sleeping.
+class ImmediateServerErrorModels:
+    def __init__(self, status):
+        self.status = status
+        self.calls = []
+    def generate_content_stream(self, **kwargs):
+        model = kwargs["model"]
+        self.calls.append(model)
+        if len(self.calls) == 1:
+            def fail():
+                raise RuntimeError(f"HTTP {self.status} unavailable")
+                yield
+            return fail()
+        return iter([SimpleNamespace(text="fast fallback")])
+
+for status in (500, 503):
+    immediate_models = ImmediateServerErrorModels(status)
+    with patch.object(model_fallback.time, "sleep") as chat_sleep:
+        immediate_chunk = next(model_fallback.generate_content_stream_with_fallback(
+            SimpleNamespace(models=immediate_models), contents="test", max_total_attempts=2
+        ))
+    check(f"chat HTTP {status} switches model immediately without sleep",
+          immediate_chunk.text == "fast fallback"
+          and immediate_models.calls == ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+          and not chat_sleep.called)
+
+# A successful first chunk must be yielded before the producer advances.
+stream_progress = []
+class IncrementalStreamModels:
+    def generate_content_stream(self, **kwargs):
+        def chunks():
+            stream_progress.append("first")
+            yield SimpleNamespace(text="first-part")
+            stream_progress.append("second")
+            yield SimpleNamespace(text="second-part")
+        return chunks()
+incremental = model_fallback.generate_content_stream_with_fallback(
+    SimpleNamespace(models=IncrementalStreamModels()), contents="test"
+)
+first_part = next(incremental)
+check("stream yields first part without consuming later parts",
+      first_part.text == "first-part" and stream_progress == ["first"])
+second_part = next(incremental)
+check("stream continues to yield subsequent parts in order",
+      second_part.text == "second-part" and stream_progress == ["first", "second"])
+
+# A retryable error before any chunk may move to the next model.
+class BeforeFirstChunkError(Exception):
+    status_code = 429
+class FailBeforeFirstChunkModels:
+    def __init__(self): self.calls = []
+    def generate_content_stream(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        if len(self.calls) == 1:
+            def fail():
+                raise BeforeFirstChunkError("quota")
+                yield
+            return fail()
+        return iter([SimpleNamespace(text="fallback-part")])
+before_models = FailBeforeFirstChunkModels()
+before_stream = model_fallback.generate_content_stream_with_fallback(
+    SimpleNamespace(models=before_models), contents="test", max_total_attempts=2
+)
+before_chunk = next(before_stream)
+check("stream failure before first chunk falls back safely",
+      before_chunk.text == "fallback-part" and len(before_models.calls) == 2)
+
+class EmptyThenTextModels:
+    def __init__(self): self.calls = []
+    def generate_content_stream(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        if len(self.calls) == 1:
+            return iter([SimpleNamespace(text="")])
+        return iter([SimpleNamespace(text="non-empty fallback")])
+empty_then_text = EmptyThenTextModels()
+empty_fallback = next(model_fallback.generate_content_stream_with_fallback(
+    SimpleNamespace(models=empty_then_text), contents="test", max_total_attempts=2
+))
+check("empty stream before visible text tries the next model",
+      empty_fallback.text == "non-empty fallback" and len(empty_then_text.calls) == 2)
+
+class AllEmptyModels:
+    def generate_content_stream(self, **kwargs):
+        return iter([SimpleNamespace(text="")])
+try:
+    next(model_fallback.generate_content_stream_with_fallback(
+        SimpleNamespace(models=AllEmptyModels()), contents="test"
+    ))
+    empty_error_raised = False
+except model_fallback.EmptyStreamError:
+    empty_error_raised = True
+check("all models returning empty streams produce a distinct empty-response error",
+      empty_error_raised)
+
+# Once a chunk is exposed, a stream failure is surfaced without switching models.
+class AfterFirstChunkModels:
+    def __init__(self): self.calls = []
+    def generate_content_stream(self, **kwargs):
+        self.calls.append(kwargs["model"])
+        def chunks():
+            yield SimpleNamespace(text="partial-answer")
+            raise Synthetic503Error()
+        return chunks()
+after_models = AfterFirstChunkModels()
+after_stream = model_fallback.generate_content_stream_with_fallback(
+    SimpleNamespace(models=after_models), contents="test"
+)
+partial = next(after_stream)
+try:
+    next(after_stream)
+    after_error = False
+except Synthetic503Error:
+    after_error = True
+check("stream failure after first chunk does not retry or switch models",
+      partial.text == "partial-answer" and after_error
+      and after_models.calls == [model_fallback.CHAT_MODELS[0]])
+
+# The overall deadline is checked before starting another model request.
+deadline_calls = []
+class DeadlineModels:
+    def generate_content_stream(self, **kwargs):
+        deadline_calls.append(kwargs["model"])
+        return iter([SimpleNamespace(text="never")])
+with patch.object(model_fallback.time, "monotonic", side_effect=[100.0, 102.0]):
+    try:
+        next(model_fallback.generate_content_stream_with_fallback(
+            SimpleNamespace(models=DeadlineModels()), contents="test", deadline_seconds=1
+        ))
+        deadline_raised = False
+    except TimeoutError:
+        deadline_raised = True
+check("stream total deadline stops work before it starts",
+      deadline_raised and not deadline_calls)
+check("streaming helper contains no eager list buffering",
+      "list(" not in __import__("inspect").getsource(model_fallback.generate_content_stream_with_fallback))
+check("chat sets low thinking and bounded request/overall timeouts",
+      'thinking_level="LOW"' in __import__("inspect").getsource(server.chat_stream)
+      and server.CHAT_HTTP_TIMEOUT_MS <= 30000
+      and server.CHAT_TOTAL_TIMEOUT_SECONDS < 180
+      and server.CHAT_MAX_MODEL_ATTEMPTS <= 5)
+check("non-chat client retains the prior v1beta API behavior",
+      'api_version="v1beta"' in __import__("inspect").getsource(server.get_client))
+from google.genai import types as genai_types
+chat_http_options = genai_types.HttpOptions(
+    api_version="v1beta",
+    timeout=server.CHAT_HTTP_TIMEOUT_MS,
+    retry_options=genai_types.HttpRetryOptions(attempts=1),
+)
+check("installed SDK accepts chat timeout and retry configuration",
+      chat_http_options.timeout == server.CHAT_HTTP_TIMEOUT_MS
+      and chat_http_options.retry_options.attempts == 1)
 
 # --- Gemini Live tool_call -> board action + tool_response test ---
 class FakeWS:
@@ -217,10 +381,10 @@ check("trusted proxy uses the last X-Forwarded-For address",
       security.safe_client_ip(proxy_request) == "203.0.113.9")
 security.TRUST_PROXY = old_trust_proxy
 
-async def run_size_middleware(payload):
+async def run_size_middleware(payload, path="/chat_stream"):
     scope = {
         "type": "http", "http_version": "1.1", "method": "POST",
-        "scheme": "http", "path": "/chat_stream", "raw_path": b"/chat_stream",
+        "scheme": "http", "path": path, "raw_path": path.encode("utf-8"),
         "query_string": b"", "headers": [], "server": ("test", 80),
         "client": ("127.0.0.1", 12345),
     }
@@ -249,16 +413,16 @@ async def run_size_middleware(payload):
 
 status, _ = asyncio.run(run_size_middleware(b"x" * (security.MAX_JSON_BODY_BYTES + 1)))
 check("request size middleware rejects oversized streamed body without Content-Length", status == 413)
-
 status, cached_body = asyncio.run(run_size_middleware(b'{"message":"hello"}'))
 check("accepted streamed request body remains available downstream",
       status == 200 and b"hello" in cached_body)
 
 chat_js = __import__("pathlib").Path(__file__).parent.joinpath("web", "chat.js").read_text(encoding="utf-8")
-check("chat UI removes internal error marker before rendering it",
-      'const marker = "\\n\\n[MOZAKER_ERROR]";' in chat_js
-      and "state.full = (state.full.slice(0, idx)" in chat_js
-      and "state.full.slice(idx + marker.length)" in chat_js)
+check("chat UI parses streaming terminal/error markers without artificial typing",
+      all(marker in chat_js for marker in (
+          "[MOZAKER_KEEPALIVE]", "[MOZAKER_DONE]", "[MOZAKER_ERROR]"
+      )) and "startTyper" not in chat_js
+      and "انقطع الاتصال أثناء الرد" in chat_js)
 
 # --- FastAPI API & Security Headers tests ---
 with TestClient(server.app) as c:
@@ -426,17 +590,14 @@ def fake_batch(grade, subject, term, topic, kind, amount, context, response_lang
         {"type": "mcq", "q": "س2", "choices": list("abcd"), "answer": 1},
     ]
 server.make_batch = fake_batch
-class FakeReviewModels:
+class FakeTeacherReviewModels:
     def generate_content(self, **kwargs):
         return SimpleNamespace(text='{"verified": false, "answer": ""}')
-class FakeReviewClient:
-    models = FakeReviewModels()
-check("chat verifier fails closed when the answer cannot be confirmed",
-      "مش قادر أتأكد" in server.verify_chat_answer(FakeReviewClient(), "حل المسألة", [], "المسودة"))
-check("chat verifier uses English for English-language refusal",
-      "I can’t verify" in server.verify_chat_answer(FakeReviewClient(), "solve this", [], "draft", "en"))
+class FakeTeacherReviewClient:
+    models = FakeTeacherReviewModels()
+
 classroom_review = classroom._verify_teacher_response(
-    FakeReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
+    FakeTeacherReviewClient(), "الصف الأول الإعدادي", "العلوم", "اشرح السؤال",
     "مسودة إجابة", [], "", "both",
 )
 check("classroom verifier rejects unconfirmed explanations",
