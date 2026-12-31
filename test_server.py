@@ -388,6 +388,13 @@ with TestClient(server.app) as c:
     check("ocr non-image -> 415", r.status_code == 415)
     r = c.post("/chat_stream", json={"message": "hi"})
     check("chat without key -> 503", r.status_code == 503)
+    r = c.post("/chat_review", json={"message": "سؤال", "draft": "إجابة"})
+    check("manual chat review without key -> 503", r.status_code == 503)
+    check("manual review endpoint is registered", any(getattr(route, "path", None) == "/chat_review" for route in server.app.routes))
+    check("chat generation no longer calls automatic verifier",
+          "verify_chat_answer(" not in __import__("inspect").getsource(server.chat_stream))
+    check("chat review shares the chat rate-limit bucket",
+          'enforce_rate_limit(request, "chat")' in __import__("inspect").getsource(server.chat_review))
     r = c.post("/chat_stream", json={"message": "x" * 6000, "history": [{"role": "user", "content": "y" * 3000}]})
     check("chat accepts OCR-sized message plus student question and history", r.status_code == 503)
     r = c.post("/chat_stream", json={"message": "hi", "unexpected_field": 1})
@@ -518,6 +525,34 @@ class FakeReviewModels:
         return SimpleNamespace(text='{"verified": false, "answer": ""}')
 class FakeReviewClient:
     models = FakeReviewModels()
+
+# The explicit review endpoint uses the same validated request shape and rate bucket.
+old_chat_client = server.get_chat_client
+server.get_chat_client = lambda: FakeReviewClient()
+try:
+    with TestClient(server.app) as review_client:
+        reviewed_response = review_client.post("/chat_review", json={
+            "message": "ما ناتج 2 + 2؟",
+            "draft": "الناتج 4",
+            "history": [{"role": "user", "content": "سؤال سابق"}],
+            "response_language": "ar",
+        })
+        check("manual review endpoint returns a reviewed answer",
+              reviewed_response.status_code == 200
+              and "answer" in reviewed_response.json()
+              and "request_id" in reviewed_response.json())
+        invalid_review = review_client.post("/chat_review", json={
+            "message": "سؤال", "draft": "إجابة", "response_language": "invalid"
+        })
+        check("manual review endpoint rejects unsupported language",
+              invalid_review.status_code == 400)
+        extra_review = review_client.post("/chat_review", json={
+            "message": "سؤال", "draft": "إجابة", "unexpected": True
+        })
+        check("manual review endpoint rejects extra fields", extra_review.status_code == 422)
+finally:
+    server.get_chat_client = old_chat_client
+
 check("chat verifier fails closed when the answer cannot be confirmed",
       "مش قادر أتأكد" in server.verify_chat_answer(FakeReviewClient(), "حل المسألة", [], "المسودة"))
 check("chat verifier uses English for English-language refusal",
