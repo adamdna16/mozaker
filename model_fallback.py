@@ -75,22 +75,42 @@ def _status_code(exc: Exception):
         return int(match.group(1)) if match else None
 
 
-def _generate_with_fallback(generate, *, streaming: bool):
+def _generate_with_fallback(
+    generate, *, streaming: bool, deadline_seconds: float | None = None
+):
     last_error = None
     all_models_failed_with_503 = True
+    deadline = time.monotonic() + deadline_seconds if deadline_seconds else None
+
+    def ensure_time_remaining() -> None:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("AI request exceeded its overall time budget") from last_error
 
     for model_name in FALLBACK_MODELS:
         for attempt in range(len(SAME_MODEL_RETRY_DELAYS) + 1):
+            ensure_time_remaining()
             try:
                 result = generate(model_name)
+                ensure_time_remaining()
                 return list(result) if streaming else result
+            except TimeoutError:
+                raise
             except Exception as exc:
                 last_error = exc
                 _log_model_failure(model_name, exc)
                 status = _status_code(exc)
 
                 if status in (500, 503) and attempt < len(SAME_MODEL_RETRY_DELAYS):
-                    time.sleep(SAME_MODEL_RETRY_DELAYS[attempt])
+                    delay = SAME_MODEL_RETRY_DELAYS[attempt]
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= delay:
+                            raise TimeoutError(
+                                "AI request exceeded its overall time budget"
+                            ) from exc
+                        delay = min(delay, remaining)
+                    time.sleep(delay)
+                    ensure_time_remaining()
                     continue
 
                 all_models_failed_with_503 = (
@@ -105,21 +125,29 @@ def _generate_with_fallback(generate, *, streaming: bool):
     raise RuntimeError("تعذر الوصول إلى خدمة الذكاء الاصطناعي حاليًا.") from last_error
 
 
-def generate_content_with_fallback(client: Any, *, contents: Any, config: Any = None):
+def generate_content_with_fallback(
+    client: Any, *, contents: Any, config: Any = None,
+    deadline_seconds: float | None = None,
+):
     """Try each model, retrying transient 500/503 errors before falling back."""
     return _generate_with_fallback(
         lambda model_name: client.models.generate_content(
             model=model_name, contents=contents, config=config
         ),
         streaming=False,
+        deadline_seconds=deadline_seconds,
     )
 
 
-def generate_content_stream_with_fallback(client: Any, *, contents: Any, config: Any = None):
+def generate_content_stream_with_fallback(
+    client: Any, *, contents: Any, config: Any = None,
+    deadline_seconds: float | None = None,
+):
     """Buffer a complete stream; retry before exposing partial output."""
     return _generate_with_fallback(
         lambda model_name: client.models.generate_content_stream(
             model=model_name, contents=contents, config=config
         ),
         streaming=True,
+        deadline_seconds=deadline_seconds,
     )
