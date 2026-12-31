@@ -13,15 +13,15 @@ logger = logging.getLogger("mozaker.models")
 # Gemini 3.6 Flash is temporary: only existing active projects retain access,
 # and Google schedules its permanent shutdown for January 28, 2027.
 FREE_MODELS = (
+    # The official Gemini thinking guide documents LOW for each candidate below.
     "gemini-3.8-flash",
-    "gemini-helium",
     "gemini-3.6-flash",
-    "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
 )
 MODEL = FREE_MODELS[0]
 FALLBACK_MODELS = FREE_MODELS
-SAME_MODEL_RETRY_DELAYS = (1, 3)
+SAME_MODEL_RETRY_DELAYS = (1, 2)
+MAX_TOTAL_MODEL_ATTEMPTS = 5
 SERVICE_BUSY_MESSAGE = "الخدمة مزدحمة حاليًا، جرب بعد دقيقة"
 
 
@@ -40,7 +40,7 @@ def _is_retryable(exc: Exception) -> bool:
         for marker in (
             "quota", "rate limit", "resource_exhausted", "too many requests",
             "permission_denied", "model not found", "not found", "invalid model",
-            "unavailable", "overloaded",
+            "unavailable", "overloaded", "timeout",
         )
     )
 
@@ -75,15 +75,14 @@ def _status_code(exc: Exception):
         return int(match.group(1)) if match else None
 
 
-def _generate_with_fallback(generate, *, streaming: bool):
+def _generate_with_fallback(generate):
     last_error = None
     all_models_failed_with_503 = True
 
     for model_name in FALLBACK_MODELS:
         for attempt in range(len(SAME_MODEL_RETRY_DELAYS) + 1):
             try:
-                result = generate(model_name)
-                return list(result) if streaming else result
+                return generate(model_name)
             except Exception as exc:
                 last_error = exc
                 _log_model_failure(model_name, exc)
@@ -111,15 +110,75 @@ def generate_content_with_fallback(client: Any, *, contents: Any, config: Any = 
         lambda model_name: client.models.generate_content(
             model=model_name, contents=contents, config=config
         ),
-        streaming=False,
     )
 
 
-def generate_content_stream_with_fallback(client: Any, *, contents: Any, config: Any = None):
-    """Buffer a complete stream; retry before exposing partial output."""
-    return _generate_with_fallback(
-        lambda model_name: client.models.generate_content_stream(
-            model=model_name, contents=contents, config=config
-        ),
-        streaming=True,
-    )
+def generate_content_stream_with_fallback(
+    client: Any, *, contents: Any, config: Any = None,
+    deadline_seconds: float = 155,
+    max_total_attempts: int = MAX_TOTAL_MODEL_ATTEMPTS,
+    on_attempt=None,
+    on_first_chunk=None,
+):
+    """Yield provider chunks immediately; retry/fallback only before the first chunk."""
+    deadline = time.monotonic() + max(1.0, float(deadline_seconds))
+    attempt_limit = max(1, min(MAX_TOTAL_MODEL_ATTEMPTS, int(max_total_attempts)))
+    total_attempts = 0
+    last_error = None
+    all_models_failed_with_503 = True
+
+    for model_name in FALLBACK_MODELS:
+        same_model_retries = 0
+        while total_attempts < attempt_limit:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Chat model generation exceeded its overall deadline") from last_error
+
+            total_attempts += 1
+            if on_attempt:
+                on_attempt(model_name, total_attempts)
+            received_chunk = False
+            try:
+                stream = client.models.generate_content_stream(
+                    model=model_name, contents=contents, config=config
+                )
+                for chunk in stream:
+                    if not received_chunk:
+                        received_chunk = True
+                        if on_first_chunk:
+                            on_first_chunk(model_name, total_attempts)
+                    # Once a chunk is exposed, an exception must reach the caller;
+                    # retrying now would splice two different answers together.
+                    yield chunk
+                return
+            except Exception as exc:
+                last_error = exc
+                _log_model_failure(model_name, exc)
+                if received_chunk:
+                    raise
+                status = _status_code(exc)
+                all_models_failed_with_503 = all_models_failed_with_503 and status == 503
+
+                if (status in (500, 503) and
+                        same_model_retries < len(SAME_MODEL_RETRY_DELAYS) and
+                        total_attempts < attempt_limit):
+                    delay = SAME_MODEL_RETRY_DELAYS[same_model_retries]
+                    same_model_retries += 1
+                    remaining = deadline - time.monotonic()
+                    if remaining <= delay:
+                        raise TimeoutError("Chat model generation exceeded its overall deadline") from exc
+                    time.sleep(delay)
+                    continue
+
+                if not _is_retryable(exc):
+                    raise
+                break
+
+        if total_attempts >= attempt_limit:
+            break
+
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Chat model generation exceeded its overall deadline") from last_error
+    if all_models_failed_with_503:
+        raise RuntimeError(SERVICE_BUSY_MESSAGE) from last_error
+    raise RuntimeError("تعذر الوصول إلى خدمة الذكاء الاصطناعي حاليًا.") from last_error
