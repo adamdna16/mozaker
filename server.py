@@ -39,7 +39,7 @@ from security import (
 BASE = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(dotenv_path=os.path.join(BASE, ".env"))
 
-from model_fallback import CHAT_MODELS, MODEL, generate_content_with_fallback, generate_content_stream_with_fallback
+from model_fallback import CHAT_MODELS, MODEL, SERVICE_BUSY_MESSAGE, generate_content_with_fallback, generate_content_stream_with_fallback
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_MESSAGE_CHARS = 10000
@@ -576,6 +576,10 @@ def chat_stream(req: ChatReq, request: Request):
                     code = int(raw_code) if raw_code is not None else 500
                 except (TypeError, ValueError):
                     code = 500
+                if str(exc) == SERVICE_BUSY_MESSAGE:
+                    code = 503
+                elif "تعذر الوصول إلى خدمة الذكاء الاصطناعي" in str(exc):
+                    code = 502
                 timed_out = (isinstance(exc, TimeoutError)
                              or "timeout" in type(exc).__name__.lower()
                              or "timeout" in str(exc).lower())
