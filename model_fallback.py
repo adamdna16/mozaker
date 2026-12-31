@@ -23,9 +23,9 @@ MODEL = FREE_MODELS[0]
 FALLBACK_MODELS = FREE_MODELS
 # Chat alone uses the subset whose official thinking guide documents LOW.
 CHAT_MODELS = (
+    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
     "gemini-3.6-flash",
-    "gemini-3.5-flash-lite",
 )
 SAME_MODEL_RETRY_DELAYS = (1, 3)
 MAX_TOTAL_MODEL_ATTEMPTS = 5
@@ -208,16 +208,10 @@ def generate_content_stream_with_fallback(
                 status = _status_code(exc)
                 all_models_failed_with_503 = all_models_failed_with_503 and status == 503
 
-                if (status in (500, 503) and
-                        same_model_retries < len(SAME_MODEL_RETRY_DELAYS) and
-                        total_attempts < attempt_limit):
-                    delay = SAME_MODEL_RETRY_DELAYS[same_model_retries]
-                    same_model_retries += 1
-                    remaining = deadline - time.monotonic()
-                    if remaining <= delay:
-                        raise TimeoutError("Chat model generation exceeded its overall deadline") from exc
-                    time.sleep(delay)
-                    continue
+                # Chat prioritizes latency: 500/503 immediately move to the next model.
+                # The non-chat generate_content_with_fallback retry policy is unchanged.
+                if status in (500, 503):
+                    break
 
                 is_timeout = ("timeout" in type(exc).__name__.lower()
                               or "timeout" in str(exc).lower())
