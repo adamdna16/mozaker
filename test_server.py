@@ -268,7 +268,7 @@ check("streaming helper contains no eager list buffering",
       "list(" not in __import__("inspect").getsource(model_fallback.generate_content_stream_with_fallback))
 check("chat sets low thinking and bounded request/overall timeouts",
       'thinking_level="LOW"' in __import__("inspect").getsource(server.chat_stream)
-      and server.CHAT_HTTP_TIMEOUT_MS <= 60000
+      and server.CHAT_HTTP_TIMEOUT_MS <= 30000
       and server.CHAT_TOTAL_TIMEOUT_SECONDS < 180
       and server.CHAT_MAX_MODEL_ATTEMPTS <= 5)
 
