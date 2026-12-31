@@ -166,8 +166,6 @@
           }
         });
       }
-      if (actions.review) addTool("راجع الإجابة", actions.review);
-      if (actions.reviewed) addTool("تمت المراجعة ✓", null, true);
       if (actions.retry) addTool("إعادة المحاولة", actions.retry);
       row.append(tools);
     }
@@ -224,7 +222,7 @@
       const note = m.pic && !imgs.has(m) ? "[صورة مرفقة]\n" : "";
       const actions = m.role !== "assistant" ? {} : (m.err || m.incomplete
         ? { retry: () => retryMessage(cur, m) }
-        : (m.reviewed ? { reviewed: true } : { review: () => reviewAnswer(cur, m) }));
+        : {});
       buildBubbleRow(m.role === "user" ? "u" : "b", note + m.content, imgs.get(m), Boolean(m.err), actions);
     });
 
@@ -618,49 +616,6 @@
       saveAll();
       if (cur === chat) render({ preserveScroll: true });
       else renderList();
-    }
-  }
-
-  async function reviewAnswer(chat, answerMessage) {
-    const answerIndex = chat.msgs.indexOf(answerMessage);
-    const questionIndex = chat.msgs.slice(0, answerIndex).map((m) => m.role).lastIndexOf("user");
-    if (answerIndex < 0 || questionIndex < 0) return;
-    const question = chat.msgs[questionIndex];
-    const history = chat.msgs.slice(0, questionIndex)
-      .filter((m) => !m.err).slice(-6)
-      .map((m) => ({
-        role: m.role,
-        content: (m.role === "user" ? fullText(m) : m.content).slice(0, 1000),
-      }));
-    const reviewBody = {
-      message: fullText(question),
-      history,
-      draft: answerMessage.content,
-      response_language: responseLanguageSelect?.value || "auto",
-    };
-    const serializedReview = JSON.stringify(reviewBody);
-    if (new TextEncoder().encode(serializedReview).byteLength > 120 * 1024) {
-      showToast("حجم طلب المراجعة أكبر من المسموح. اختصر المحادثة ثم حاول مرة أخرى.");
-      return;
-    }
-    try {
-      const response = await fetch(API_URL + "/chat_review", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: serializedReview,
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        showToast(typeof data.detail === "string" ? data.detail : "تعذرت مراجعة الإجابة.");
-        return;
-      }
-      answerMessage.content = String(data.answer || "").trim() || answerMessage.content;
-      answerMessage.reviewed = true;
-      saveAll();
-      if (cur === chat) render({ preserveScroll: true });
-      showToast("انتهت مراجعة الإجابة");
-    } catch {
-      showToast("تعذر الاتصال بالخادم لمراجعة الإجابة");
     }
   }
 
