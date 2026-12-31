@@ -306,7 +306,7 @@ except Synthetic503Error:
     after_error = True
 check("stream failure after first chunk does not retry or switch models",
       partial.text == "partial-answer" and after_error
-      and after_models.calls == [model_fallback.MODEL])
+      and after_models.calls == [model_fallback.CHAT_MODELS[0]])
 
 # The overall deadline is checked before starting another model request.
 deadline_calls = []
