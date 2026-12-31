@@ -537,15 +537,17 @@
           requestId = data.request_id || requestId;
         } catch { /* non-JSON server response */ }
         failed = true;
-        if (r.status === 422) {
+        if (r.status === 413) {
+          state.full = detail || "حجم الرسالة أو سجل المحادثة أكبر من المسموح به. اختصر المحتوى ثم أعد المحاولة.";
+        } else if (r.status === 422) {
           state.full = detail || "الرسالة أو سجل المحادثة طويل جدًا أو يحتوي على بيانات غير صحيحة. اختصر السؤال أو أرسل الصورة مرة أخرى.";
         } else if (r.status === 429) {
           state.full = detail || "طلبات كثيرة في وقت قصير. انتظر قليلًا ثم أعد المحاولة.";
         } else if (r.status === 503) {
           state.full = (detail || "خدمة المساعد غير متاحة حاليًا.") +
             " (HTTP 503). " + (requestId ? "رقم الطلب: " + requestId : "");
-        } else if (r.status === 504) {
-          state.full = "انتهت مهلة الرد (504). " + (requestId ? "رقم الطلب: " + requestId : "");
+        } else if (r.status === 504 || r.status === 408) {
+          state.full = "انتهت مهلة الرد (HTTP " + r.status + "). " + (requestId ? "رقم الطلب: " + requestId : "");
         } else {
           state.full = "خطأ من السيرفر (HTTP " + r.status + "). " +
             (requestId ? "رقم الطلب: " + requestId : "لم يصل رقم طلب.");
@@ -589,7 +591,9 @@
         failed = true;
         incomplete = Boolean(state.full.trim());
         let message;
-        if (err?.name === "AbortError") {
+        if (err instanceof RangeError) {
+          message = "الرسالة أو سجل المحادثة طويل جدًا. اختصر المحتوى ثم أعد المحاولة. ";
+        } else if (err?.name === "AbortError") {
           message = "انتهت مهلة انتظار الرد. ";
         } else if (!navigator.onLine || err?.name === "TypeError") {
           message = "انقطع الاتصال بالإنترنت. ";
