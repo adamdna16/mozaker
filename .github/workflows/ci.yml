@@ -25,6 +25,8 @@ jobs:
         run: python test_server.py
       - name: Test chat streaming through real Uvicorn
         run: python test_chat_stream_uvicorn.py
+      - name: Check chat frontend syntax
+        run: node --check web/chat.js && node --check web/chat_payload.js
       - name: Test exam frontend logic
         run: node test_exam_js.js
       - name: Test classroom catalog and UI data normalization
